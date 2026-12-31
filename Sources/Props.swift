@@ -12,13 +12,13 @@ enum Food: Int { case bread, melon, cookie, log
 
 /// Pictures of the props, drawn once in code in the goose's own colours.
 enum PropArt: Hashable {
-    case pond, ball, gloss, shadow, wing, bug, radio, can, board, slice, half(Food, Int), carrot(Int), balloon(Int), food(Food, Int)   // food: how many bites are gone, 0 to 3
+    case pond, ball, tennis, gloss, shadow, wing, bug, radio, can, board, slice, half(Food, Int), carrot(Int), balloon(Int), food(Food, Int)   // food: how many bites are gone, 0 to 3
     case logs, blaze(Int), glow, stick, marshmallow, trampoline, gift, boxOpen, lid, bunny, cake, duckling, puddle, snowball, snowhead, kite, cord, bloom(Int), burst, tubBack, tubFront, tubIcon
     case bullet, casing, longCasing, baseball, rocket, sunflower, pot, fish, bobber, cloud
     case stage(String, Int, Int), band(Int), paint(Int), coin       // a 3D thing: which, how far along, seen from which of 24 sides
     var catchesTheEye: Bool {
         switch self {
-        case .ball, .bug, .can, .half, .carrot, .balloon, .food, .marshmallow, .gift, .bunny, .cake, .duckling, .snowball, .snowhead, .kite, .bloom, .burst, .baseball, .rocket, .sunflower, .fish, .bobber: return true
+        case .ball, .tennis, .bug, .can, .half, .carrot, .balloon, .food, .marshmallow, .gift, .bunny, .cake, .duckling, .snowball, .snowhead, .kite, .bloom, .burst, .baseball, .rocket, .sunflower, .fish, .bobber: return true
         default: return false
         }
     }
@@ -96,6 +96,13 @@ enum PropArt: Hashable {
                 fill(oval(140, 150, 40, 40), rgb(0xFFF6E6))
             }
             line(edge, plum, 11)
+        case .tennis:
+            let edge = oval(128, 128, 226, 226)
+            inside(edge) {
+                fill(edge, rgb(0xD6EE3C)); glow(92, 176, 150, rgb(0xF4FF9A), rgb(0xF4FF9A, 0)); glow(100, 170, 200, rgb(0x7FA01E, 0), rgb(0x7FA01E, 0.55))
+                line(oval(-14, 128, 190, 230), rgb(0xFFFFFF), 15); line(oval(270, 128, 190, 230), rgb(0xFFFFFF), 15)
+            }
+            line(edge, plum, 13)
         case .gloss:   // light and shade that stay put while the ball rolls
             inside(oval(128, 128, 232, 232)) { glow(104, 160, 190, rgb(0x6B4AA0, 0), rgb(0x5A3A90, 0.62)); glow(88, 184, 44, rgb(0xFFFFFF, 0.9), rgb(0xFFFFFF, 0)) }
         case .stage: break

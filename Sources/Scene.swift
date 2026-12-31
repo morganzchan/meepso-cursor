@@ -56,8 +56,20 @@ struct Particle {
     var fade: Double { let t = age / life; return alpha * (stamp == .flash || stamp == .pop ? 1 : min(1, age / 0.08)) * (t < 0.5 ? 1 : (1 - t) * 2) }
 }
 
+/// Where the character goes to keep out of your way when the mouse has been left alone.
+enum Perch: String, CaseIterable { case off, topLeft, top, topRight, left, right, bottomLeft, bottom, bottomRight, roam, edges
+    static let spots = allCases.filter { $0 != .off && !$0.roams }
+    /// Wanders about instead of staying in one place: all over the screen, or round the edge of it.
+    var roams: Bool { self == .roam || self == .edges }
+    var title: String { ["off": "By the Dot", "topLeft": "Top Left Corner", "top": "Top Edge", "topRight": "Top Right Corner", "left": "Left Edge", "right": "Right Edge", "bottomLeft": "Bottom Left Corner", "bottom": "Bottom Edge", "bottomRight": "Bottom Right Corner", "roam": "Roam the Screen", "edges": "Roam the Edges"][rawValue]! }
+    /// Across from the left, and up from the bottom, 0 to 1.
+    var at: CGPoint { let l: [Perch] = [.topLeft, .left, .bottomLeft], r: [Perch] = [.topRight, .right, .bottomRight], t: [Perch] = [.topLeft, .top, .topRight], b: [Perch] = [.bottomLeft, .bottom, .bottomRight]
+        return CGPoint(x: l.contains(self) ? 0 : r.contains(self) ? 1 : 0.5, y: b.contains(self) ? 0 : t.contains(self) ? 1 : 0.5) }
+}
+
 struct SceneInput {
     var pointer: CGPoint, screen: CGRect
+    var safe: CGRect? = nil                       // the part of the screen without the menu bar and the Dock
     var leftDown = false, leftClicked = false, rightClicked = false, scrolled = false
     var shape = DotShape.dot
 }
@@ -77,6 +89,8 @@ final class Scene {
     var look = DotLook.circle, tint = 0xFFFFFF
     var footprints = Footprints.goose, contrail = Contrail.cloud, showCharacter = true
 
+    var perch = Perch.off, perchAfter = 5.0       // where it waits while you aren't using the mouse, and how soon it goes
+    var distance = 0.0                            // how much further from the dot than usual it stays, in points
     var pastimes: [Pastime] = []                  // what it may get up to while the pointer is still
 
     // State
@@ -94,7 +108,12 @@ final class Scene {
     private var reversals: [Double] = [], lastDX = 0.0, clock = 0.0, pointerTravel = 0.0, dusted = false
 
     var hop = 0.0                    // height of a jump, in body units
-    var play: Play?, props: [Prop] = [], focus: CGPoint?   // focus: what to peck or eat instead of the dot
+    var play: Play?, props: [Prop] = []
+    /// What to peck or eat instead of the dot, and how high up that is, in body lengths.
+    var focus: CGPoint? { didSet { if focus != nil { finishing = nil } else { if let f = oldValue { finishing = (f, focusUp) }; focusUp = 0.07 } } }
+    /// Where it was pecking when that was let go of: it straightens up from there, instead of reaching for the dot on the way.
+    private var finishing: (at: CGPoint, up: Double)?
+    var focusUp = 0.07
     var leaving: [Prop] = [], leavingAge = 0.0
     private var nextPlay = 0.0, restUntil = 0.0, lastPlay: Pastime?, upNext: [Pastime] = []
     /// Seconds of stillness before it finds something to do.
@@ -154,16 +173,20 @@ final class Scene {
     func onGround(_ from: CGPoint, _ to: CGPoint) -> CGVector { CGVector(dx: to.x - from.x, dy: (to.y - from.y) / flatten) }
 
     /// How far behind the dot to stop. Further when heading up the screen, so the character's own height doesn't cover the dot.
-    private func gap(close: Bool = false) -> Double {
+    private func gap(close: Bool = false, toward way: Double? = nil) -> Double {
         let near = (riding ? 1.06 : close && rig.fighter ? rig.stance.best : 0.72) * body + dotSize * look.scale / 2
-        let away = max(0, sin(heading))
-        return close ? near : near + 0.10 * body + 1.15 * body * away * away
+        let up = max(0, sin(way ?? heading))
+        return close ? near : near + 0.10 * body + 1.15 * body * up * up + distance
     }
     /// The edge of the dot nearest the character, where the beak should land.
-    private var aim: CGPoint { focus ?? CGPoint(x: dot.x - cos(heading) * dotSize * 0.35, y: dot.y - sin(heading) * dotSize * 0.35 * flatten) }
+    private var aim: CGPoint { let d = struck ?? dot; return focus ?? finishing?.at ?? CGPoint(x: d.x - cos(heading) * dotSize * 0.35, y: d.y - sin(heading) * dotSize * 0.35 * flatten) }
+    /// Where you clicked, until the strike is over. The dot may go where it likes meanwhile.
+    private(set) var struck: CGPoint?
+    /// It jumped there, so it finishes on that spot. Close by, holding on and dragging makes it bite and come along.
+    private var leapt = false
 
-    func go(_ a: Action) { if a != action { action = a; time = 0; dusted = false } }
-    func restart(_ a: Action) { action = a; time = 0; dusted = false; lungeTime = 0; lunging = false }
+    func go(_ a: Action) { if a != action { finishing = nil; action = a; time = 0; dusted = false } }
+    func restart(_ a: Action) { finishing = nil; action = a; time = 0; dusted = false; lungeTime = 0; lunging = false }
     private var lungeTime = 0.0, lunging = false
 
     var busy: Bool {
@@ -180,8 +203,8 @@ final class Scene {
     private(set) var noises: [Noise] = []
     func sound(_ s: Sound, _ volume: Double = 1) { noises.append(Noise(sound: s, volume: volume)) }
 
-    func step(_ dt: Double, _ i: SceneInput) {
-        clock += dt; time += dt; noises = []
+    func step(_ dt: Double, _ given: SceneInput) {
+        var i = given; clock += dt; time += dt; noises = []
         if !placed { placed = true; lastPointer = i.pointer; root = CGPoint(x: i.pointer.x - 160, y: i.pointer.y - 20) }
         let dx = i.pointer.x - lastPointer.x, dy = i.pointer.y - lastPointer.y
         let moved = hypot(dx, dy)
@@ -191,6 +214,9 @@ final class Scene {
         stepLeaving(dt)
         guard showCharacter else { endPlay(); return }
 
+        // Out of your way it stays, whatever you click or scroll, until the mouse moves
+        if perch == .off { away = false }
+        if away { if pointerTravel + moved > 3 { away = false } else { i.leftDown = false; i.leftClicked = false; i.rightClicked = false; i.scrolled = false } }
         let active = moved > 0.3 || i.leftDown || i.leftClicked || i.rightClicked || i.scrolled
         idleTime = active ? 0 : idleTime + dt
         pointerTravel = active ? pointerTravel + moved : 0
@@ -199,27 +225,31 @@ final class Scene {
         if abs(dx) > 6 { if dx * lastDX < 0 { reversals.append(clock) }; lastDX = dx }
         reversals.removeAll { clock - $0 > 0.9 }
 
+        if pointerTravel > 3 || i.leftDown || i.leftClicked { clearing = nil; madeRoom = false }
+
         // The moment you do something, playtime is over
         if play != nil, pointerTravel > 3 || i.leftClicked || i.rightClicked || i.scrolled || i.leftDown { endPlay() }
         if idleTime == 0 { nextPlay = Scene.boredAfter(rig.settles); restUntil = 0 }
+        if perch != .off, !away, idleTime >= perchAfter { away = true; trip = []; leaveAt = 0; strolled = 0; endPlay(); nextPlay = max(nextPlay, idleTime + 1.5); nextLook = idleTime + 4; if action == .sleep { restart(.wake) } }
         var mayPlay: Bool { play == nil && !pastimes.isEmpty && idleTime >= nextPlay && idleTime < sleepAfter }   // one thing after another until it is time for a nap
 
         // Input reactions
-        if i.leftClicked { pressPoint = i.pointer; if action != .bite { rig.strike = Bool.random() ? .stamp : .punch; rig.fist = rig.fist == 0 && !rig.handsFull ? 1 : 0; if rig.handsFull { rig.fist = 1 }; restart(.peck) } }
-        if i.rightClicked { restart(.honk); emitHonk() }
-        if i.leftDown, let p = pressPoint, hypot(p.x - i.pointer.x, p.y - i.pointer.y) > 8 { go(.bite) }
+        if i.leftClicked { pressPoint = i.pointer; if action != .bite, pounce == nil { rig.strike = Bool.random() ? .stamp : .punch; rig.fist = rig.fist == 0 && !rig.handsFull ? 1 : 0; if rig.handsFull { rig.fist = 1 }; restart(.peck); struck = i.pointer; leapt = pounces; if leapt { pounce = Pounce() } } }
+        if i.rightClicked, pounce == nil { restart(.honk); emitHonk() }
+        if i.leftDown, action != .peck || !leapt && time > 0.15, let p = pressPoint, hypot(p.x - i.pointer.x, p.y - i.pointer.y) > 8 { go(.bite) }
         if !i.leftDown { pressPoint = nil; if action == .bite { go(.idle) } }
-        if reversals.count >= 6, action != .dizzy, action != .bite { reversals = []; restart(.dizzy); emitStars() }
+        if reversals.count >= 6, action != .dizzy, action != .bite, pounce == nil { reversals = []; restart(.dizzy); emitStars() }
 
         if action == .sleep {
             if idleTime == 0, pointerTravel > 3 || i.scrolled { restart(.wake) }
         }
 
+        if action != .peck { pounce = nil; struck = nil }
         leaping = false; landed = false
         if play != nil {
             stepPlay(dt, i)
             // A breather, then the next thing, or a nap if it is due
-            if play == nil { restUntil = idleTime + 1; nextLook = idleTime + 5; nextPlay = idleTime + .random(in: 2...4) }
+            if play == nil { restUntil = idleTime + 1; nextLook = idleTime + 5; nextPlay = idleTime + .random(in: 2...4); if away, perch.roams { nextPlay = .infinity; leaveAt = idleTime + .random(in: 0.6...1.5); strolled = 0; stoodAt = idleTime } }
         } else { follow(dt, i) }
         if !leaping { leap = nil }
         if action == .look, !moving, pointerTravel > 3 { go(.idle) }
@@ -248,16 +278,22 @@ final class Scene {
             if idleTime == 0 { nextLook = 2.5 }
         }
         effects(dt)
-        if play == nil { hop = max(0, hop - dt * 3.5) }   // never left hanging in the air
+        if play == nil, pounce == nil { hop = max(0, hop - dt * 3.5) }   // never left hanging in the air
         do {
             rig.hop = Float(hop); rig.mayRide = riding; rig.soar = play?.kind == .drive ? 1 : 0
             if let p = play, p.kind == .weights, p.stage == 3, p.s < Press.up { let b = Press(p.s); rig.bar = [Float(b.along), Float(b.high)]; rig.strain = Float(b.strain) } else { rig.bar = nil; rig.strain = 0 }
-            rig.waited = play == nil ? Float(idleTime) : 0
+            rig.waited = play == nil ? Float(away && perch.roams ? idleTime - stoodAt : idleTime) : 0
             rig.watching = play == nil ? nil : interest.map { [Float(($0.x - root.x) / unit), Float(($0.y - root.y) / unit)] }
-            let t = onGround(root, aim)
+            let up = focus == nil ? finishing?.up ?? focusUp : focusUp
+            rig.fetching = play.flatMap { $0.kind == .fetch && $0.stage == 2 ? Float(min(1, $0.s / Scene.pickup)) : nil }
+            rig.mouthAt = Float(up); let t = onGround(root, CGPoint(x: aim.x, y: aim.y - (up - 0.07) * upright * body))
             rig.jump = leap.map { l in .init(stage: l.stage, k: Float(l.t / l.takes[l.stage]), height: Float(l.height), slid: Float(l.slid), power: Float(l.power)) }
-            rig.step(Float(dt), action: action, time: Float(time), progress: lunging ? -1 : Float(time / action.duration), heading: Float(-heading),
+            rig.sauntering = away && perch.roams && !hurried && !riding && play == nil
+            rig.pounce = pounce.map { Float($0.flying ? $0.k : $0.k - 1) }
+            if let q = pounce, jumps { rig.jump = .init(stage: q.flying ? 2 : 1, k: Float(q.k), height: Float(q.height), slid: 0, power: 1); rig.hop = 0 }
+            rig.step(Float(dt), action: pounce != nil && jumps ? .run : action, time: Float(time), progress: lunging ? -1 : Float(time / action.duration), heading: Float(-heading),
                      speed: Float(hypot(velocity.dx, velocity.dy) / unit), dot: [Float(t.dx / unit), Float(-t.dy / unit)])
+            keepHold()
         }
     }
 
@@ -267,15 +303,154 @@ final class Scene {
         return props.filter { $0.alpha > 0.3 && $0.art.catchesTheEye }.min { far($0) < far($1) }?.pos
     }
 
+    // MARK: keeping out of the way
+
+    private(set) var away = false                 // gone to its place at the edge of the screen, or on the way there
+    private var clearing: CGPoint?, madeRoom = false
+    var isMoving: Bool { moving }                  // for the checks
+
+    /// Where its feet can be with all of it on the screen, lying down too.
+    private func room(_ i: SceneInput) -> CGRect {
+        let a = i.safe ?? i.screen, side = (riding ? 1.35 : 1.15) * body
+        return CGRect(x: a.minX + side, y: a.minY + 0.62 * body, width: max(1, a.width - 2 * side), height: max(1, a.height - 2.27 * body))
+    }
+
+    /// How far in from the edge it may be when it keeps to the edges, as a share of the shorter side. Never less than it needs to fit.
+    var edge = 0.15
+    func band(_ a: CGRect) -> Double { max(edge * min(a.width, a.height), (riding ? 2.7 : 2.3) * body) }
+    /// The middle it keeps out of, all of its body. None if the edges take up the whole screen.
+    func middle(_ a: CGRect) -> CGRect? { let b = band(a); return a.width - 2 * b < 1 || a.height - 2 * b < 1 ? nil : a.insetBy(dx: b, dy: b) }
+
+    private var trip: [CGPoint] = [], leaveAt = 0.0, stoodAt = 0.0, strolled = 0.0, gaits = 0, crossing = false, hurried = false, clockwise = Bool.random()
+    /// How long it wanders about before it does something.
+    static let stroll = 5.0
+    /// How fast it walks when it is in no hurry, in body lengths a second.
+    static let saunter = 0.8
+    /// Wanders about for a few seconds, here and there, does something, wanders on, and so by turns until it is time for a nap.
+    private func roam(_ dt: Double, _ i: SceneInput) {
+        if trip.isEmpty, !room(i).insetBy(dx: -2, dy: -2).contains(root) { leaveAt = min(leaveAt, idleTime) }      // an activity left it half off the screen
+        if trip.isEmpty, idleTime >= leaveAt, idleTime <= sleepAfter, action != .sleep {
+            let run = gaits > 1 || gaits > -2 && Bool.random(); gaits = run ? min(gaits, 0) - 1 : max(gaits, 0) + 1; hurried = run      // never the same for long
+            if perch == .edges, middle(i.safe ?? i.screen)?.contains(root) == true { hurried = true; crossing = true } else { crossing = false }      // off to the edge first, however far that is
+            trip = perch == .edges ? alongEdge(room(i), i.safe ?? i.screen) : [somewhere(room(i))]
+        }
+        if moving { strolled += dt }
+        let ahead = (jumps ? 2 : 0.7) * body
+        if strolled >= Scene.stroll, !crossing, trip.count > 1 || trip.first.map({ let e = onGround(root, $0); return hypot(e.dx, e.dy) > ahead + 0.1 * body }) == true {      // long enough: it pulls up where it is
+            let e = onGround(root, trip[0]), l = max(hypot(e.dx, e.dy), 1), a = room(i); trip = [CGPoint(x: min(max(root.x + e.dx / l * ahead, a.minX), a.maxX), y: min(max(root.y + e.dy / l * ahead * flatten, a.minY), a.maxY))]
+        }
+        guard let to = trip.first else { moving = false; velocity = .zero; leap = nil; return }
+        let a = room(i), inside = a.insetBy(dx: -1, dy: -1).contains(root)
+        // Two ways to go: a sprint, or a slow walk. Hops and wheels have a pace of their own
+        let there = travel(dt, to, top: hurried ? min(700, max(300, 70 + 6 * body)) : jumps || riding ? min(230, 40 + 1.9 * body) : Scene.saunter * body, turning: false)
+        if inside { root.x = min(max(root.x, a.minX), a.maxX); root.y = min(max(root.y, a.minY), a.maxY) }      // doesn't swing wide at a corner
+        let e = onGround(root, to)
+        guard there || trip.count > 1 && hypot(e.dx, e.dy) < 0.5 * body else { return }
+        trip.removeFirst(); guard trip.isEmpty else { return }
+        stoodAt = idleTime; nextLook = idleTime + 1.5
+        if strolled < Scene.stroll - 1 { nextPlay = .infinity; leaveAt = idleTime + .random(in: 0.2...0.9); return }      // a moment to look where next
+        strolled = 0
+        if pastimes.isEmpty { nextPlay = .infinity; leaveAt = idleTime + .random(in: 2.5...6) } else { nextPlay = idleTime + .random(in: 0.5...1.2); leaveAt = idleTime + 8 }
+    }
+    /// Anywhere on the screen that is a bit of a walk and not on top of the dot.
+    private func somewhere(_ a: CGRect) -> CGPoint {
+        func far(_ p: CGPoint, _ q: CGPoint) -> Double { let e = onGround(p, q); return hypot(e.dx, e.dy) }
+        let all = (0..<16).map { _ in CGPoint(x: .random(in: a.minX...a.maxX), y: .random(in: a.minY...a.maxY)) }
+        let near = !hurried && Bool.random()      // now just over there, now right across the screen
+        return all.first { far($0, root) > 2.5 * body && (!near || far($0, root) < 6 * body) && far($0, dot) > 2.4 * body } ?? all.max { min(far($0, dot), far($0, root)) < min(far($1, dot), far($1, root)) }!
+    }
+    /// Some way round the edge, by way of the corners, weaving in and out as far as the band is wide. From the middle it first goes to any of the sides.
+    private func alongEdge(_ a: CGRect, _ whole: CGRect) -> [CGPoint] {
+        guard middle(whole) != nil else { return [somewhere(a)] }
+        let deep = max(0, band(whole) - (riding ? 2.7 : 2.3) * body), w = a.width, h = a.height, all = 2 * (w + h), corners = [0, w, w + h, 2 * w + h]
+        // `d` is how far round from the bottom left, anticlockwise; `k` how deep in the band, 0 to 1
+        func at(_ d: Double, _ k: Double) -> CGPoint { var u = d.truncatingRemainder(dividingBy: all); if u < 0 { u += all }
+            let n = k * deep, b = a.insetBy(dx: min(n, w / 2), dy: min(n, h / 2)); func x(_ v: Double) -> Double { min(max(a.minX + v, b.minX), b.maxX) }; func y(_ v: Double) -> Double { min(max(a.minY + v, b.minY), b.maxY) }
+            return u < w ? CGPoint(x: x(u), y: b.minY) : u < w + h ? CGPoint(x: b.maxX, y: y(u - w)) : u < 2 * w + h ? CGPoint(x: x(2 * w + h - u), y: b.maxY) : CGPoint(x: b.minX, y: y(all - u)) }
+        let x = min(max(root.x, a.minX), a.maxX), y = min(max(root.y, a.minY), a.maxY)
+        let inner = middle(whole)?.contains(root) == true, sides = [(abs(root.y - a.minY), x - a.minX), (abs(root.x - a.maxX), w + y - a.minY), (abs(root.y - a.maxY), w + h + a.maxX - x), (abs(root.x - a.minX), 2 * w + h + a.maxY - y)]; let near = inner ? sides.map { ($0.0, $0.1 + .random(in: -0.3...0.3) * min(w, h)) }.randomElement()! : sides.min { $0.0 < $1.0 }!
+        if inner || Int.random(in: 0..<3) == 0 { clockwise.toggle() }      // on round, or back the way it came
+        let way = clockwise ? -1.0 : 1.0, roomy = deep > 0.8 * body
+        // A walk is to another spot close by, a sprint a good way round
+        var far = hurried ? all * .random(in: 0.2...0.6) : .random(in: 2.5...6) * body, end = Double.random(in: 0...1)
+        func close() -> Bool { let e = onGround(at(near.1 + way * far, end), dot); return hypot(e.dx, e.dy) < 2.4 * body }
+        for _ in 0..<8 where close() { far += 1.5 * body; end = .random(in: 0...1) }
+        let passed = corners.map { c -> Double in let d = ((c - near.1) * way).truncatingRemainder(dividingBy: all); return d < 0 ? d + all : d }.filter { $0 > 0.2 * body && $0 < far - 0.2 * body }
+        var points = passed.map { ($0, Double.random(in: 0...0.6)) }
+        if roomy { var d = Double.random(in: 3...6) * body; while d < far - 2.5 * body { if passed.allSatisfy({ abs($0 - d) > max(deep, 1.5 * body) }) { points.append((d, .random(in: 0...1))) }; d += .random(in: 3.5...7) * body } }
+        points.sort { $0.0 < $1.0 }
+        return (near.0 > deep + 0.3 * body ? [at(near.1, .random(in: 0...1))] : []) + (points + [(far, end)]).map { at(near.1 + way * $0.0, $0.1) }
+    }
+
+    /// Its place at the edge, all of it on the screen. If the dot happens to be there, it goes next to it.
+    private func place(_ i: SceneInput) -> CGPoint {
+        let a = room(i), at = perch.at
+        var p = CGPoint(x: a.minX + a.width * at.x, y: a.minY + a.height * at.y); let e = onGround(p, dot)
+        if hypot(e.dx, e.dy) < 1.9 * body { if at.y == 0.5 { p.y += (e.dy > 0 ? -1 : 1) * 2.4 * body * flatten } else { p.x += (at.x == 1 || at.x == 0.5 && e.dx > 0 ? -1 : 1) * 2.4 * body } }
+        return p
+    }
+    /// Somewhere the chosen distance from the dot: straight out from where it is now, or as near to that as the screen allows.
+    private func outside(_ i: SceneInput) -> CGPoint? {
+        let e = onGround(dot, root), base = hypot(e.dx, e.dy) > 1 ? atan2(e.dy, e.dx) : heading + .pi, a = i.safe ?? i.screen
+        let fits = CGRect(x: a.minX + 0.6 * body, y: a.minY + 6, width: max(1, a.width - 1.2 * body), height: max(1, a.height - 6 - 1.3 * body))
+        return [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.0, -2.0, 2.5, -2.5, .pi].lazy.map { (turn: Double) -> CGPoint in
+            let w = base + turn, d = self.gap(toward: w + .pi); return CGPoint(x: self.dot.x + cos(w) * d, y: self.dot.y + sin(w) * d * self.flatten)
+        }.first { fits.contains($0) }
+    }
+    /// Runs to a place of its own, looking where it is going, and turns round to the dot once there. True when it has arrived.
+    private func travel(_ dt: Double, _ to: CGPoint, top: Double = 1100, turning: Bool = true) -> Bool {
+        let e = onGround(root, to), off = hypot(e.dx, e.dy), free = action != .sleep && !(busy && action != .look)
+        func turn() { if off > 10 { heading = atan2(e.dy, e.dx); if abs(e.dx) > 14 { facing = e.dx > 0 ? 1 : -1 } } }
+        if jumps {
+            if free && off > 12 || leap != nil { turn() } else if turning { face(dot) }
+            bound(dt, to, ready: free && off > 12, most: turning ? .infinity : max(top * 0.62, 0.5 * body)); moving = leap != nil; return !moving && off <= 12
+        }
+        moving = free && off > (moving ? 2 : 9)
+        if moving {
+            turn(); let ux = e.dx / off, uy = e.dy / off, want = min(max(off * 6.5, 55), top), k = 1 - exp(-dt * 9)
+            velocity.dx += (ux * want - velocity.dx) * k; velocity.dy += (uy * want - velocity.dy) * k
+            let along = velocity.dx * ux + velocity.dy * uy, most = off * 9, fix = along > most ? most - along : along < 0 ? -along * (1 - exp(-dt * 30)) : 0
+            velocity.dx += ux * fix; velocity.dy += uy * fix
+        } else { if free, turning { face(dot) }; let k = exp(-dt * 40); velocity.dx *= k; velocity.dy *= k }
+        root.x += velocity.dx * dt; root.y += velocity.dy * dt * flatten
+        return !moving && off <= 9
+    }
+
+    // MARK: pouncing
+
+    /// From far off, a click is worth a jump: it sinks where it is and flies onto the spot you clicked, all in one go, however far that is.
+    struct Pounce { var flying = false, t = 0.0, takes = 0.08, height = 0.0; var k: Double { min(1, t / takes) } }
+    private(set) var pounce: Pounce?
+    private var pounces: Bool { let e = onGround(root, dot); return !riding && distance >= 30 && hypot(e.dx, e.dy) - gap(close: true) > 1.2 * body }
+    private func leapOn(_ dt: Double, _ dist: Double, _ rest: Double) {
+        guard var q = pounce else { return }
+        let left = max(0, dist - rest); var go = 0.0
+        moving = false; lunging = true; time = 0
+        if q.flying {
+            q.t += dt; go = left * min(1, dt / max(dt, q.takes - q.t + dt)); hop = 4 * q.height * q.k * (1 - q.k)
+            if q.k >= 1 { go = left; hop = 0; lunging = false }
+        } else {      // already running, it doesn't stop to sink
+            q.t += dt; go = min(left * 0.25, hypot(velocity.dx, velocity.dy) * exp(-dt * 6) * dt)
+            if q.k >= 1 { q = Pounce(flying: true, t: 0, takes: min(0.46, 0.17 + 0.036 * left / body), height: min(0.42, 0.16 + 0.07 * left / body)) }
+        }
+        velocity = CGVector(dx: cos(heading) * go / max(dt, 0.001), dy: sin(heading) * go / max(dt, 0.001))
+        root.x += cos(heading) * go; root.y += sin(heading) * go * flatten
+        if !lunging { velocity = .zero }; pounce = lunging ? q : nil
+    }
+
     /// Chases the dot across the ground, always from directly behind, like something on a short lead.
     private func follow(_ dt: Double, _ i: SceneInput) {
-        let to = onGround(root, dot), dist = hypot(to.dx, to.dy)
+        if away { if perch.roams { roam(dt, i) } else { _ = travel(dt, place(i)) }; return }
+        if let c = clearing { if travel(dt, c) { clearing = nil }; return }
+        let to = onGround(root, struck ?? dot), dist = hypot(to.dx, to.dy)
         if dist > 10 { heading = atan2(to.dy, to.dx) }
         if abs(to.dx) > 14 { facing = to.dx > 0 ? 1 : -1 }
 
         // Close in to peck or grab; otherwise stop just behind the dot, and stay on the screen
         let grabbing = action == .bite || action == .peck, rest = gap(close: grabbing)
-        if action == .peck { lunge(dt, dist, rest); return }
+        if action == .peck { if pounce != nil { leapOn(dt, dist, rest) } else { lunge(dt, dist, rest) }; return }
+        // Told to keep its distance, it trots back out once you have finished with it
+        if distance > 0, !grabbing, !madeRoom, idleTime > 0.6, action != .sleep, dist < 0.6 * rest { madeRoom = true; clearing = outside(i) }
         // Never back up: if the dot is already close enough, stand still. (A tug only shuffles back if the dot is right under its feet.)
         let stop = grabbing && dist < rest ? max(dist, 0.5 * body) : rest
         var target = CGPoint(x: dot.x - cos(heading) * stop, y: dot.y - sin(heading) * stop * flatten)
@@ -343,7 +518,7 @@ final class Scene {
         case 1: let v = min(pace * l.t / l.takes[1], off / max(dt, 0.001)); velocity = CGVector(dx: ux * v, dy: uy * v)
         case 2:
             let left = max(l.takes[2] - l.t, dt), back = velocity.dx * e.dx + velocity.dy * e.dy < 0     // the dot turned back: drop short, never fly backwards
-            let want = back ? 0 : min(off / max(left, 0.001), pace * 1.7), k = 1 - exp(-dt * 20)
+            let want = back ? 0 : min(off / max(left, 0.001), pace * (playing ? 1.1 : 1.7)), k = 1 - exp(-dt * 20)
             velocity.dx += (ux * want - velocity.dx) * k; velocity.dy += (uy * want - velocity.dy) * k
             let along = velocity.dx * ux + velocity.dy * uy, over = along - off / max(dt, 0.001); if over > 0 { velocity.dx -= ux * over; velocity.dy -= uy * over }
         default: velocity = .zero
@@ -463,7 +638,7 @@ final class Scene {
                              size: CGSize(width: 13 * u, height: 13 * u), grow: 0.6, life: 2.4))
             }
         } else { zTimer = 0.6 }
-        if action == .peck, !dusted, !lunging, time > 0.04 {
+        if action == .peck, !dusted, !lunging, time > (play?.kind == .fetch ? Scene.pickup * 0.42 : 0.04) {
             dusted = true
             for n in 0..<5 {
                 let a: Double = Double(n) / 5 * 2 * Double.pi + 0.4
@@ -492,7 +667,7 @@ final class Scene {
     /// The character for this frame.
     func sprite() -> Sprite {
         var p = root
-        if action == .peck || action == .bite || action == .eat {
+        if action == .peck || action == .bite || action == .eat && licks {
             // Put the beak right on the dot
             let k = Double(rig.grip), b = beakNow()
             p.x += (aim.x - b.dx - p.x) * k; p.y += (aim.y - b.dy - p.y) * k

@@ -16,6 +16,9 @@ Meepso is a real dog: a shaggy cream doodle with apricot patches down her back, 
 | Right-click | Says "woof!" |
 | Shake the pointer | Gets dizzy |
 | Stop | Stands and wags her tail. After 5 seconds she sits down, and after 10 she goes through your chosen idle activities in a random order, then sleeps on her back with her legs in the air at nap time (5 seconds to 30 minutes) |
+| Leave the mouse alone, to type for example | Runs to a corner or edge you choose, after a time you choose, and idles and sleeps there until you move (off until you pick a spot) |
+| Or let her roam | Strolls or sprints about the screen or round its edges for 5 seconds, this way and that, does an idle activity, wanders on, and so by turns until nap time. **Edge width** sets how wide the edges are, and shades them on your screen while you change it |
+| Click with her set further from the dot | Pounces on the spot you clicked in one leap, finishes there even if the dot moves on, then goes back out |
 | Move again | Wakes with a start |
 
 ## Install
@@ -44,7 +47,7 @@ The 🐶 menu in the menu bar has **Customize…**, Pause, Mute Sounds, Quit and
 
 ## What's in it
 
-Fifty of everything (fifty-one wearables), and five skins for every wearable, prop and vehicle:
+Fifty of everything (fifty-one wearables and idle activities), and five skins for every wearable, prop and vehicle:
 
 | | |
 |---|---|
@@ -53,7 +56,7 @@ Fifty of everything (fifty-one wearables), and five skins for every wearable, pr
 | Vehicles | Banana car, bathtub, bicycle, biplane, blimp, boat, broomstick, bulldozer, bumper car, cloud, convertible, fire truck, go-kart, golf cart, gondola, helicopter, hot air balloon, hoverboard, ice cream truck, jeep, jet, jet ski, kayak, Lamborghini, magic carpet, monster truck, motorcycle, paper plane, pirate ship, police car, pumpkin carriage, race car, rocket, rubber duck, school bus, scooter, shopping cart, skateboard, sleigh, snowboard, snowmobile, spaceship, steam train, submarine, surfboard, swan boat, tank, taxi, tractor, UFO |
 | Dot colors | White, gray, black, red, orange, yellow, lime, green, mint, sky, blue, purple, lilac, pink, hot pink, or any color you pick |
 | Dot icons | Avocado, banana, bee, bubble tea, burger, cactus, cake, candy, carrot, cherries, chick, coffee, cookie, crab, cupcake, daisy, donut, egg, fries, frog, gem, gift, goldfish, grapes, ice cream, kitten, ladybug, lemon, lollipop, moon, mushroom, octopus, orange, panda, peach, penguin, pineapple, pizza, planet, puppy, rainbow, rocket, smiley, snowman, strawberry, sun, sushi, tulip, UFO, watermelon |
-| Idle activities | Apple tree, arcade, ball, basketball, beach day, bench press, birthday cake, bowling, bubble bath, butterfly, campfire, Christmas tree, crystal ball, dance, DJ booth, drum kit, ducklings, fireworks, garden, good book, grand piano, honey and bees, hula hoop, jack-in-the-box, juggling, jump rope, kite, laptop, movie night, painting, paper plane, picnic, pizza, pond, present, puddles, pumpkin carving, rocket launch, rocking horse, sandcastle, snack, snowman, soccer, stargazing, tea party, toy train, trampoline, treasure hunt, tree swing, wishing well |
+| Idle activities | Apple tree, arcade, ball, basketball, beach day, bench press, birthday cake, bowling, bubble bath, butterfly, campfire, Christmas tree, crystal ball, dance, DJ booth, drum kit, ducklings, fetch, fireworks, garden, good book, grand piano, honey and bees, hula hoop, jack-in-the-box, juggling, jump rope, kite, laptop, movie night, painting, paper plane, picnic, pizza, pond, present, puddles, pumpkin carving, rocket launch, rocking horse, sandcastle, snack, snowman, soccer, stargazing, tea party, toy train, trampoline, treasure hunt, tree swing, wishing well |
 | Footprints | Bare feet, bear paws, bird feet, bones, boots, bunny tracks, butterflies, candy, cherries, cookies, crowns, diamonds, dinosaur, donuts, elephant feet, fish, flames, flowers, frog feet, ghosts, goose feet, hearts, high heels, hooves, ladybugs, leaves, lemons, lightning, lucky clovers, moons, mushrooms, music, paws, pixel hearts, planets, puddles, pumpkins, seashells, shoes, ski tracks, skulls, smileys, snowflakes, stars, strawberries, sunflowers, suns, tire tracks, tulips, watermelon |
 | Contrails | Balloons, bees, bubbles, bumble stripes, butterflies, candy, candy cane, cherries, clouds, coins, confetti, cookies, cotton candy, cupcakes, diamonds, donuts, feathers, fire, fish, galaxy, ghosts, hearts, ice cream, ice slide, ladybugs, lava, lemons, lightning, liquid gold, love letters, lucky clovers, moons, music, neon, northern lights, ocean wave, paper planes, pastel rainbow, petals, planets, presents, rainbow, seashells, smoke, snow, sparkles, stars, strawberries, sunflowers, suns |
 
@@ -78,7 +81,8 @@ Under **More**, click **Open Art Folder**. In `Accessories`, make a folder with 
 ## Good to know
 
 - Hiding the real pointer relies on an undocumented macOS feature, so a future macOS update could break it. You would then see both pointers.
-- If she is ever in the way, choose **Pause** in the menu. Quitting always brings the normal pointer back.
+- If she is ever in the way, pick a corner or edge under **Idle > Get out of the way**, set **Distance from the dot** under **Meepso**, or choose **Pause** in the menu. Quitting always brings the normal pointer back.
+- After a minute without the mouse she is drawn less often, and with the screen off or locked not at all, to save power.
 - `scripts/check.sh` runs every behaviour offline and saves pictures to `build/demo`.
 - Meepso's 3D model is in `Resources/Models` and is bent by `Sources/Model.swift`; her joints and movement are in `Sources/GooseRig.swift`. The code grew out of an app about a goose, so some files still carry its name.
-- To publish a new version, push a tag such as `v1.1.1`. GitHub builds the app and attaches the zip.
+- To publish a new version, push a tag such as `v1.2.1`. GitHub builds the app and attaches the zip.

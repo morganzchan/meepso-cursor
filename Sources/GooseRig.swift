@@ -40,8 +40,8 @@ final class GooseRig {
     private var chicks: Bool { species == .eepysaurus }
     private var swims: Bool { animal?.swims == true }
     /// Daisy: head and body are one round loaf. She shrinks a little to fit in a vehicle.
-    private var loaf: Bool { suit?.loaf == true }
-    private var loafed: Float { 1 - 0.22 * ride }
+    var loaf: Bool { suit?.loaf == true }
+    var loafed: Float { 1 - 0.22 * ride }
     private var big: Float { loaf ? suit!.head * loafed : animal?.head ?? 1 }                     // how big its head is, next to the goose's
     private var frog: Bool { species == .froggo }
     private var rabbit: Bool { animal?.hops == true }
@@ -90,7 +90,7 @@ final class GooseRig {
     private var slid: SIMD2<Float> { if lie == 0 { return .zero }; let a = axes(yaw), h = over * hinge - hinge; return [-dot(a.0, simd_transpose(over) * h), -dot(a.1, simd_transpose(over) * h)] }
     /// Model point to screen units, x right and y up from the feet.
     func project(_ p: SIMD3<Float>) -> SIMD2<Float> { let a = axes(yaw); return SIMD2<Float>(dot(a.0, p), dot(a.1, p)) + slid }
-    var beak: SIMD2<Float> { project(fighter && grip > 0 ? hit : frog && grip > 0 ? tongue : head + headR * tip) }
+    var beak: SIMD2<Float> { project(fighter && grip > 0 ? fetching == nil ? hit : mix(head + headR * tip, hit, t: grip) : frog && grip > 0 ? tongue : head + headR * tip) }
     func socket(_ name: String) -> (SIMD2<Float>, Float) {
         switch name {
         case "eyes": return (project(head + headR * (frog ? [0.34, 0.42, 0.27] : [0.205, -0.035, 0.245] * big)), pose.headPitch)
@@ -115,6 +115,9 @@ final class GooseRig {
     private(set) var ride: Float = 0
     private var carBounce: Float = 0, spinning: Float = 0
     var soar: Float = 0                              // aircraft climb higher when showing off
+    var fetching: Float?                                  // bending down to pick something up, 0 to 1: gently, not with the snap of a peck
+    var pounce: Float?                               // jumping on the dot: below 0 it is sinking, then 0 to 1 through the air
+    private var pounced: Float = 0
     var hop: Float = 0                               // height of a jump, on top of any pose
     var vehicle: Int { kind(.vehicle) }
     private var holding: Int { carrying ? 16 : kind(.hand) }
@@ -168,10 +171,29 @@ final class GooseRig {
     private func shoulder(_ side: Float) -> SIMD3<Float> { body + bodyR * (berry ? SIMD3<Float>(0.31, -0.05 * squashNow, side * 0.27) * plump : SIMD3<Float>(0.06, 0.05 * squashNow, side * 0.27)) }
     /// How firmly the beak is held to the dot, 0 to 1.
     private(set) var grip: Float = 0
+    /// How high above the ground it takes hold of things.
+    var mouthAt: Float = 0.07
+    /// How far ahead of its feet its nose is.
+    var noseAhead: Float { (head + headR * tip).x }
+    /// Whether its neck swings down to its food. The others tip, dive or lean with their whole body.
+    var necked: Bool { grazes && !stout && !swims && !loaf && !fighter }
+    /// Their whole face goes to the food, so it stays further off, where it does not hide them.
+    var fruity: Bool { fighter }
+    private var nod: Float { animal?.id == "elephant" ? 0.12 : 1 }
+    /// Standing now, how far ahead of its feet its nose comes when its head goes down to something `up` high, its neck as long as ever.
+    func mealAhead(_ up: Float) -> Float {
+        guard necked else { return noseAhead }
+        let nose = rotation(z: 0.10 - 0.55 * nod, x: 0, y: 0) * tip, low: Float = (animal?.tall ?? 0) > 0.2 ? 0.084 : 0, drop = up - nose.y - (body.y - low), l = length(head - body)
+        return body.x + (max(0.01, l * l - drop * drop)).squareRoot() + nose.x
+    }
+    var noseUp: Float { (head + headR * tip).y }
+    private var stoop: Float = 0, meal = SIMD2<Float>(), mealAt: Float = 0.07      // how far its head is down to its food, and where that is
+    private var grazes: Bool { !frog && !fists }
 
     /// `heading` is the way to face: 0 right, positive towards you, negative away. `target` is the dot on the ground, in model units
     /// from the feet (x right, y towards you). `progress` runs 0 to 1 through a one-off action.
-    func step(_ dt: Float, action given: Action, time: Float, progress: Float, heading: Float, speed: Float, dot target: SIMD2<Float>) {
+    func step(_ dt: Float, action given: Action, time: Float, progress: Float, heading: Float, speed: Float, dot given2: SIMD2<Float>) {
+        var target = given2
         clock += dt; defer { flow(dt, speed) }
         sat += ((doing == .sit && portrait >= 8 && ride < 0.5 ? 1 : 0) - sat) * (1 - exp(-dt * 7))
         let nothing = given == .idle || given == .look, put = speed < 0.1 && abs(remainder(heading - yaw, 2 * .pi)) < 0.5, free = vehicle == 0 && height < 0.02 && bar == nil
@@ -202,10 +224,10 @@ final class GooseRig {
             p.wingOut = 1; p.wingUp = 0.45; p.flap = 0.85; p.footX = -0.42; p.footY = 0.18; p.footPitch = -0.9; p.breath = 0
         case .peck:
             // Straight down onto the dot, no wind-up. Below zero it is still dashing in, neck out.
-            let dash: Float = progress < 0 ? 1 : 0, want = progress < 0 ? 0 : 1 - simd_smoothstep(0.3, 0.9, progress)
-            grip = held + (want - held) * (1 - exp(-dt * 75))
+            let dash: Float = progress < 0 ? 1 : 0, want = fetching.map { simd_smoothstep(0, 0.42, $0) * (1 - simd_smoothstep(0.52, 0.98, $0)) } ?? (progress < 0 ? 0 : 1 - simd_smoothstep(0.3, 0.9, progress))
+            grip = fetching != nil ? want : held + (want - held) * (1 - exp(-dt * 75))
             p.headX += 0.10 * dash; p.headPitch = -0.15 * dash - 1.05 * want; p.bodyPitch = -0.12 * dash - 0.40 * want; p.bodyX -= 0.10 * want
-            p.stride = min(1, speed * 0.4); p.jaw = progress < 0.12 ? 0.3 : 0; rate = 60
+            p.stride = min(1, speed * 0.4); p.jaw = fetching.map { $0 < 0.45 ? 0.3 * want : 0.08 } ?? (progress < 0.12 ? 0.3 : 0); rate = 60
         case .bite:
             grip = max(held, min(1, time * 9)); p.headPitch = -0.80 + 0.07 * sin(time * 17); p.bodyPitch = -0.22; p.bodyX -= 0.08; p.wingOut = 0.75; p.wingUp = 0.5; p.flap = 0.5
             p.stride = 0.8; p.eyeCurve = -1; rate = 18
@@ -224,6 +246,11 @@ final class GooseRig {
             p.footY = 0.10; p.wingOut = 0.95 * m.splash; p.wingUp = 0.45; p.flap = 0.8 * m.splash; p.eye = m.splash > 0.5 || m.dunk > 0.5 ? 0 : 1; p.eyeCurve = -1; p.jaw = 0.35 * m.splash; rate = 14
         case .eat:
             let m = GooseRig.munch(time); grip = m
+            if grazes {      // head down once and kept there, with little nods as it chews
+                stoop += (1 - stoop) * (1 - exp(-dt * 8)); meal = target; mealAt = mouthAt; grip = stoop * (0.90 + 0.10 * m)
+                // (the elephant reaches with his trunk and hardly bends down)
+                p.headPitch = look - (0.50 + 0.10 * m) * nod * stoop; p.bodyPitch = -0.10 * stoop; p.jaw = 0.26 * abs(sin(time * 10.5)) * stoop; rate = 14; break
+            }
             p.headPitch = look - 1.05 * m; p.bodyPitch = -0.34 * m; p.bodyX -= 0.08 * m; p.jaw = m > 0.3 ? 0.3 : 0.16 * abs(sin(time * 24)); p.eye = m > 0.3 ? 1 : 0; p.eyeCurve = -1; rate = 30
         case .sit:
             p.bodyY = 0.30; p.squash = 0.95; p.headX = 0.19; p.headY = 1.02; p.headPitch = look; p.footY = 0.22; p.footX = 0.04; p.breath = 1.4; rate = 7
@@ -245,12 +272,15 @@ final class GooseRig {
             p.bodyY += 0.10 * up; p.headY += 0.12 * up; p.squash = 0.95 + 0.09 * up; p.headYaw = 0.35 * sway; p.headPitch = look + 0.10 * cos(time * 4 * .pi); p.bodyPitch = 0.05 * sway
             p.footY = 0.045 * up; p.stride = 0.7; p.wingOut = 0.75; p.wingUp = 0.15 + 0.55 * sway; p.eye = 0; p.eyeCurve = -1; p.jaw = 0.2 * up; rate = 26
         }
+        if action != .eat || !grazes {      // and up again gently
+            stoop *= exp(-dt * 8); if stoop < 0.01 { stoop = 0 } else if grip == 0, [.idle, .walk, .look, .sit].contains(action) { grip = stoop; target = meal; mouthAt = mealAt }
+        }
         let bounding = rabbit && (jump != nil && [.walk, .run, .fly, .idle].contains(action) || action == .fly)
         if bounding { p = Pose(); p.headPitch = look; p.stride = jump == nil ? 1.4 : 0; rate = 20 }
         if eepy { settle(&p, bounding ? .idle : action, progress, look, side, &rate) }
         if swims { float(&p, action) } else if let a = animal, a.four, ![.sleep, .swim, .sit, .play].contains(action) {
             p.bodyY += a.tall; p.headY += a.tall + a.neck.y; p.headX += a.neck.x
-            if a.tall > 0.2 { p.bodyY -= 0.24 * grip; p.bodyPitch -= 0.16 * grip }      // long legs: he bows, chest down and bottom up
+            if a.tall > 0.2 { let low: Float = stoop > 0 ? 0.35 : 1; p.bodyY -= 0.24 * low * grip; p.bodyPitch -= 0.16 * low * grip }      // long legs: he bows, chest down and bottom up
         } else if let a = animal, a.tall > 0.2 {
             p.headX += a.neck.x
             if action == .sleep { p.bodyX = -0.46; p.bodyY = 0.27; p.headX = 0.40; p.headY = 0.33; p.headPitch = 0; p.headYaw = -curled * 0.55; if portrait == 8 { p.headX = 0.42; p.headY = 0.255; p.headPitch = -0.06; p.headYaw = -curled * 0.75 } }
@@ -328,6 +358,11 @@ final class GooseRig {
             let away = remainder(.pi / 2 - yaw, 2 * .pi), share: Float = ([.peck, .bite, .eat, .shoot].contains(action) ? 0.55 : 0.78) * (1 - heed)
             p.headYaw = simd_clamp(p.headYaw - simd_clamp(away * share, -1.35, 1.35) * (1 - simd_smoothstep(2.35, 3.0, abs(away))), -1.5, 1.5)
         }
+        pounced += ((pounce.map { $0 >= 0 && $0 < 0.85 } == true ? 1 : 0) - pounced) * (1 - exp(-dt * 38))
+        if let q = pounce, !frog, !rabbit {      // down, then up with its nose in the air, and over the top front feet first
+            rate = 48; p.stride = 0; p.jaw = 0.25
+            if q < 0 { p.bodyY -= 0.11 * (1 + q); p.headY -= 0.13 * (1 + q) } else { p.bodyPitch = 0.42 - 0.84 * q; p.headPitch = look - 0.30 * q; p.wingOut = 0.95; p.wingUp = 0.55 - 0.5 * q; p.flap = 0.35; p.footX = -0.16 + 0.24 * q; p.footPitch = -0.6 + 0.6 * q }
+        }
         // Blinks
         if clock > blinkAt { p.eye = 0; if clock > blinkAt + 0.11 { blinkAt = clock + .random(in: 2...5.5) } }
         let eye = pose.eye, k = 1 - exp(-dt * rate)
@@ -342,8 +377,9 @@ final class GooseRig {
         let seen = cos(yaw); passed += ((carrying && ride < 0.5 && (seen < -0.12 || seen < 0.12 && passed > 0.5) ? 1 : 0) - passed) * (1 - exp(-dt * 12))
         stepRound(dt, onSpot && !swims)
         let walks = p.stride > 0.05; stopWalking(dt, walks, speed)
+        let brisk = simd_clamp(speed / 0.62, 1.4, 4.6), slow = simd_clamp(speed / 0.64, 0.7, 1.4), pacing: Float = brisk + (slow - brisk) * amble
         // Cycles run on their own clocks so the easing above doesn't flatten them
-        if frog || rabbit { stepPhase += dt * 2 * .pi * hopsPerSecond(action, speed) } else if racing { stepPhase += dt * 2 * .pi * simd_clamp(2.1 + speed * 0.09, 2.3, 3.2) } else if walks || !eepy { stepPhase += dt * 2 * .pi * (action == .bite ? 5 : action == .dizzy ? 1.6 : simd_clamp(speed / 0.62, 1.4, 4.6)) }
+        if frog || rabbit { stepPhase += dt * 2 * .pi * hopsPerSecond(action, speed) } else if racing { stepPhase += dt * 2 * .pi * simd_clamp(2.1 + speed * 0.09, 2.3, 3.2) } else if walks || !eepy { stepPhase += dt * 2 * .pi * (action == .bite ? 5 : action == .dizzy ? 1.6 : pacing) }
         flapPhase += dt * 2 * .pi * (action == .fly ? 5.2 : 7)
 
         let flop = flops ? snooze * curled : 0      // over on his side
@@ -355,6 +391,7 @@ final class GooseRig {
         panting = max(0, panting - dt); pant += ((panting > 0 ? 1 : 0) - pant) * (1 - exp(-dt * 14))
         doze += ((action == .sleep ? 1 : 0) - doze) * (1 - exp(-dt * 3)); glee += (cheer(action) - glee) * (1 - exp(-dt * 9)); chickPhase += dt * (5 + 17 * glee)
         body = [pose.bodyX, pose.bodyY + abs(sin(stepPhase)) * 0.030 * s * (racer ? 1 - gallop : 1) - sin(flapPhase) * 0.05 * pose.flap + height, 0]
+        amble += ((sauntering && action == .walk ? 1 : 0) - amble) * (1 - exp(-dt * 8))
         gallop += ((eepy && !swims && !rabbit && (action == .fly || racing) && ride < 0.5 ? 1 : 0) - gallop) * (1 - exp(-dt * 10))
         var rock = 0.13 * gallop * cos(stepPhase + 0.3)
         if racer {      // up off the ground while bunched, chest up as the back legs push and bottom up as the front ones do
@@ -385,7 +422,7 @@ final class GooseRig {
             headR = rotation(z: pose.headPitch, x: -0.7 * bank, y: pose.headYaw - b + sin(clock * 7) * 0.3 * pose.wobble)
         }
         if swims, grip > 0 {      // it dives at the dot with its whole body, and only the last bit is neck
-            let c = cos(yaw), k = sin(yaw), spot = SIMD3<Float>(target.x * c + target.y * k, 0.07, -target.x * k + target.y * c), dive = (spot - (head + headR * tip)) * grip * 0.82
+            let c = cos(yaw), k = sin(yaw), spot = SIMD3<Float>(target.x * c + target.y * k, mouthAt, -target.x * k + target.y * c), dive = (spot - (head + headR * tip)) * grip * 0.82
             body += dive; body.y = max(body.y, 0.30); head += dive
         }
         if rabbit {      // the same jumps as Froggo's, with a head that stays more level than the body
@@ -397,7 +434,7 @@ final class GooseRig {
             bodyR = rotation(z: pose.bodyPitch + rock + cos(2 * stepPhase) * 0.03 * s, x: sway * 0.10, y: pose.headYaw + sway * 0.06 + sin(clock * 7) * 0.3 * pose.wobble)
             headR = bodyR; head = body + bodyR * ([0.200, 0, 0] * loafed)
             if grip > 0 {      // tips right forward and boops it with her nose, bottom in the air
-                let c = cos(yaw), k = sin(yaw), spot = SIMD3<Float>(target.x * c + target.y * k, 0.07, -target.x * k + target.y * c), dive = (spot - (head + headR * tip)) * grip
+                let c = cos(yaw), k = sin(yaw), spot = SIMD3<Float>(target.x * c + target.y * k, mouthAt, -target.x * k + target.y * c), dive = (spot - (head + headR * tip)) * grip
                 body += dive; head += dive
             }
         }
@@ -413,7 +450,7 @@ final class GooseRig {
         if frog { stepFrog(dt, action, time, progress, speed, target); return }
         if fighter {
             guard grip > 0 else { return }
-            let c = cos(yaw), k = sin(yaw); blow = SIMD3<Float>(target.x * c + target.y * k, 0.07, -target.x * k + target.y * c)
+            let c = cos(yaw), k = sin(yaw); blow = SIMD3<Float>(target.x * c + target.y * k, mouthAt, -target.x * k + target.y * c)
             if action != .peck || fists {
                 let from = shoulder(fist == 0 ? 1 : -1), way = blow - from, far = length(way); if far > 0.34 { blow = from + way * (0.34 / far) }      // arms stay as short as they are: he leans in instead
             } else { blow.x = min(blow.x, body.x + (berry ? 0.31 : 0.27)) }
@@ -429,9 +466,12 @@ final class GooseRig {
         }
         if suit?.model != nil { stepTail(dt) }      // after the bow, so it stays on
         func reachOut() {
-            let c = cos(yaw), k = sin(yaw), spot = SIMD3<Float>(target.x * c + target.y * k, 0.07, -target.x * k + target.y * c)
+            let c = cos(yaw), k = sin(yaw), spot = SIMD3<Float>(target.x * c + target.y * k, mouthAt, -target.x * k + target.y * c)
             var move = (spot - (head + headR * tip)) * grip
             let neck = head + move - body, reach = length(neck), most: Float = eepy ? 1.28 : 1.05; if reach > most { move += neck * (most / reach - 1) }
+            if stoop > 0, necked {      // its head swings down in front of it and never back into its chest
+                let n = head + move - body, l = length(rest), out = (max(0.01, l * l - n.y * n.y - n.z * n.z)).squareRoot(); if n.x < out { move.x += (out - n.x) * grip }
+            }
             head += move
         }
     }
@@ -483,10 +523,10 @@ final class GooseRig {
         striding = walks
         for n in 0..<4 {
             if walks { stops[n].hold *= exp(-dt * 13); if stops[n].hold < 0.01 { stops[n].hold = 0 } } else {
-                let slid = speed * dt; if stops[n].hold > 0.5, stops[n].k >= 1 || stops[n].from.y < 0.01 { stops[n].from.x -= slid; stops[n].to.x -= slid }      // the last bit of the way, with its feet down
+                let slid = pounce == nil ? speed * dt : 0; if stops[n].hold > 0.5, stops[n].k >= 1 || stops[n].from.y < 0.01 { stops[n].from.x -= slid; stops[n].to.x -= slid }      // the last bit of the way, with its feet down
                 stops[n].k = min(1, stops[n].k + dt / 0.16)
                 // A step round on the spot, or anything that isn't standing, puts the feet back under it
-                let set = n == 0 || n == 3 ? 0 : 1; if swing[set] >= 0 || [.sleep, .sit].contains(doing) || ride > 0.1 || lie > 0 { let f = exp(-dt * 14); stops[n].from *= f; stops[n].to *= f }
+                let set = n == 0 || n == 3 ? 0 : 1; if swing[set] >= 0 || [.sleep, .sit].contains(doing) || ride > 0.1 || lie > 0 || pounce != nil { let f = exp(-dt * 14); stops[n].from *= f; stops[n].to *= f }
             }
         }
     }
@@ -531,6 +571,9 @@ final class GooseRig {
     private var gallop: Float = 0                    // flat out
     /// Long-legged animals on toes or hoofs run at a real gallop as soon as they're quick, not just flat out.
     private var racer: Bool { animal.map { $0.four && !$0.low && !$0.hops && !$0.swims && ($0.stance == .toes || $0.stance == .hoof) } ?? false }
+    /// In no hurry: longer, slower steps, as far as it really goes. Set by the scene.
+    var sauntering = false
+    private var amble: Float = 0
     private var racing = false, pace: Float = 0
     /// Where in the gallop it is, 0 to 1. Back feet land first, then the front ones, then all four are gathered up under it in the air.
     private var beat: Float { let b = stepPhase / (2 * .pi); return b - b.rounded(.down) }
@@ -670,7 +713,7 @@ final class GooseRig {
         func here(_ v: SIMD2<Float>, _ y: Float) -> SIMD3<Float> { [v.x * c + v.y * k, y, -v.x * k + v.y * c] }
         var spot: SIMD3<Float>?
         switch action {
-        case .peck, .bite, .eat, .wake: spot = here(target, 0.07); lingers = action == .wake ? 0.2 : 0.45
+        case .peck, .bite, .eat, .wake: spot = here(target, mouthAt); lingers = action == .wake ? 0.2 : 0.45
         case .shoot, .slash: spot = watching == nil ? body + [2.5, 0.2, 0.2] : nil; lingers = 0.3
         case .sleep, .dizzy, .honk: lingers = 0; glance = 0
         default: break
@@ -682,7 +725,7 @@ final class GooseRig {
             glanceIn -= dt
             if glanceIn <= 0 {
                 glance = .random(in: 0.7...1.6); glanceIn = glance + .random(in: 2.5...7); let a = Float.random(in: 0...(2 * .pi))
-                switch Int.random(in: 0..<4) { case 0: glanceAt = head + view.2 * 4; case 1: glanceAt = here(target, 0.07); case 2: glanceAt = view.0 * cos(a) * 1.8 + view.1 * 1.9 + view.2; default: glanceAt = here([cos(a) * 1.4, 0.5 + abs(sin(a))], 0) }
+                switch Int.random(in: 0..<4) { case 0: glanceAt = head + view.2 * 4; case 1: glanceAt = here(target, mouthAt); case 2: glanceAt = view.0 * cos(a) * 1.8 + view.1 * 1.9 + view.2; default: glanceAt = here([cos(a) * 1.4, 0.5 + abs(sin(a))], 0) }
             }
             if glance > 0 { glance -= dt; spot = glanceAt }
         } else { glance = 0 }
@@ -700,7 +743,7 @@ final class GooseRig {
         // The tongue goes to the dot, so the head can stay where it is
         let mouth = head + headR * (tip3 - [0.05, 0, 0])
         if grip > 0 {
-            var way = here(target, 0.07) - mouth
+            var way = here(target, mouthAt) - mouth
             let long = length(way), most: Float = 2.2; if long > most { way *= most / long }
             tongue = mouth + way * grip
         } else { tongue = mouth }
@@ -929,10 +972,10 @@ final class GooseRig {
         u[13] = SIMD4(base, 0.225 - 0.045 * snooze); u[14] = SIMD4((base + top) / 2 + bodyR * [0.02, 0, 0], 0.190 - 0.045 * snooze); u[15] = SIMD4(top, 0.200 - 0.045 * snooze)
         let feet = [24, 28, 73, 77], hips = [32, 33, 81, 82]
         for n in 0..<4 {
-            let side: Float = n % 2 == 0 ? 1 : -1, front = n < 2, x: Float = (animal == nil ? (front ? 0.30 : -0.30) : front ? 0.35 : -0.34) * long, trot: Float = n == 0 || n == 3 ? 0 : .pi, bound: Float = (front ? 0 : .pi) + (side > 0 ? 0 : 0.55), amble: Float = animal != nil && front ? 0.5 * .pi * (1 - simd_smoothstep(0.95, 1.30, pose.stride)) * (1 - gallop) : 0, ph = stepPhase + trot + amble + remainder(bound - trot, 2 * .pi) * gallop, reach: Float = front ? -0.55 : 0.55
+            let side: Float = n % 2 == 0 ? 1 : -1, front = n < 2, x: Float = (animal == nil ? (front ? 0.30 : -0.30) : front ? 0.35 : -0.34) * long, trot: Float = n == 0 || n == 3 ? 0 : .pi, bound: Float = (front ? 0 : .pi) + (side > 0 ? 0 : 0.55), four: Float = animal != nil && front ? 0.5 * .pi * (1 - simd_smoothstep(0.95, 1.30, pose.stride)) * (1 - gallop) : 0, ph = stepPhase + trot + four + remainder(bound - trot, 2 * .pi) * gallop, reach: Float = front ? -0.55 : 0.55
             let hip = body + bodyR * [x, -0.09 - (front ? 0.07 * snooze : 0), side * (0.165 + (front ? 0.05 * snooze : 0))]
             let rests = SIMD3<Float>(stand + x + pose.footX * reach, 0.05 + pose.footY + height, side * (animal == nil ? 0.170 : animal!.low ? 0.385 : 0.150))
-            var foot = rests + SIMD3<Float>(-cos(ph) * (0.115 + 0.085 * gallop) * s2, max(0, sin(ph)) * (0.085 + 0.05 * gallop) * s2, 0), bend = animal == nil ? max(0, sin(ph)) * 0.25 * s2 : max(0, sin(ph)) * (0.10 - 0.85 * (0.5 + 0.5 * cos(ph))) * s2
+            var foot = rests + SIMD3<Float>(-cos(ph) * (0.115 + 0.085 * gallop + 0.045 * amble) * s2, max(0, sin(ph)) * (0.085 + 0.05 * gallop) * s2, 0), bend = animal == nil ? max(0, sin(ph)) * 0.25 * s2 : max(0, sin(ph)) * (0.10 - 0.85 * (0.5 + 0.5 * cos(ph))) * s2
             if racer, gallop > 0.001 {
                 let b = footfall(front: front, second: side < 0), at = SIMD3<Float>(hip.x + b.x, 0.05 + height + b.y, side * (front ? 0.105 : 0.175))      // the back feet swing past outside the front ones
                 foot = mix(foot, at, t: gallop); bend = b.bend * gallop
@@ -946,6 +989,10 @@ final class GooseRig {
                 let hip = body + bodyR * [x, -0.05, side * 0.15], y = normalize(hip - lies), z = normalize(cross(SIMD3<Float>(1, 0, 0), y)), flat = simd_float3x3(cross(y, z), y, z) * rotation(z: -0.85, x: 0, y: 0)      // paws hang loose along the legs
                 let up = body + bodyR * (front ? [0.36, -0.40, side * 0.20] : [-0.62, -0.60, side * (0.27 + 0.02 * sin(clock * 0.9 + side))]), limp = bodyR * rotation(z: front ? -1.5 : -0.35, x: 0, y: 0)
                 let first = supine || above ? snooze : 1 - (1 - snooze) * (1 - snooze); foot = mix(foot, supine ? up : lies, t: first); let turned = simd_slerp(simd_quatf(r), simd_quatf(supine ? limp : flat), snooze); r = simd_float3x3(turned)
+            }
+            if pounced > 0.01, !rabbit {      // in the middle of a pounce: front legs out ahead, back legs trailing
+                let long = max(0.2, hip.y - rests.y), out = hip + bodyR * ((front ? SIMD3<Float>(0.66, -0.58, side * 0.02) : [-0.70, -0.60, side * 0.02]) * long)
+                foot = mix(foot, SIMD3(out.x, max(out.y, 0.05), out.z), t: pounced); r = simd_float3x3(simd_slerp(simd_quatf(r), simd_quatf(rotation(z: front ? 0.10 : -1.15, x: 0, y: 0)), pounced))
             }
             if rabbit {      // back legs push, trail and swing in under it; front legs reach out and land first
                 let trailing = body + bodyR * [-0.58, -0.22, side * 0.15], tucked = body + bodyR * [0.06, -0.26, side * 0.20], ground = foot
@@ -1013,6 +1060,8 @@ final class GooseRig {
     /// For the checks: how far each knee or elbow is bent, in degrees, and whether it points the right way.
     /// For the checks: her head from her shoulders (ahead, up), and how far her paws are above her body.
     var pose2: (ahead: Float, up: Float, paws: Float) { let u = uniforms(pixels: 100), neck = body + bodyR * [0.33, 0, 0]; return (head.x - neck.x, head.y - neck.y, min(u[27].y, u[31].y, u[76].y, u[80].y) - body.y) }
+    /// For the checks: how far the furthest paw is from its hip.
+    var legLength: Float { let u = uniforms(pixels: 100); return [(24, 32), (28, 33), (73, 81), (77, 82)].map { (f, h) in length(SIMD3(u[f + 3].x - u[h].x, u[f + 3].y - u[h].y, u[f + 3].z - u[h].z)) }.max()! }
     /// For the checks: how high each paw is off the ground, and how far ahead: front right and left, then back.
     var paws: [SIMD2<Float>] { let u = uniforms(pixels: 100); return [27, 31, 76, 80].map { [u[$0].x, u[$0].y - 0.05] } }
     /// For the checks: where each of four feet is on the ground (x right, y towards you) from the middle of it, and how high.

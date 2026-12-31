@@ -2,7 +2,7 @@ import AppKit
 
 /// Things the character does to amuse itself while the pointer is still.
 enum Pastime: String, CaseIterable {
-    case pond, ball, snack, butterfly, dance, campfire, trampoline, present, ducklings, puddles, snowman, kite, garden, fireworks, bath
+    case pond, ball, snack, butterfly, dance, campfire, trampoline, present, ducklings, puddles, snowman, kite, garden, fireworks, bath, fetch
     case piano, drums, disco, painting, sandcastle, pumpkin, christmasTree, picnic, teaParty, birthday, pizza, honeyPot, apples, reading, stargazing, beachDay, crystalBall, wishingWell, arcade, movieNight, laptop
     case jumpRope, hulaHoop, juggling, soccer, basketball, bowling, weights, paperPlane, toyTrain, toyRocket, jackInTheBox, treasure, treeSwing, rockingHorse
     case dig, treat, parade, snap, doodle, target, netting
@@ -34,16 +34,16 @@ enum Pastime: String, CaseIterable {
     var reach: Double { Routine.all[self]?.reach ?? [.pond: 2.1, .dance: 1.35, .fruit: 1.9, .wood: 1.9, .batting: 2.2, .chop: 1.6, .cans: 3.3, .blast: 2.9, .balloons: 2.9, .drive: 1.5, .campfire: 1.8, .present: 1.9, .ducklings: 1.2, .squirt: 2.0, .fishing: 2.4, .bath: 2.0, .trampoline: 1.8, .snowman: 1.8][self] ?? 1.7 }
     var room: Double { Routine.all[self]?.room ?? [.pond: 1.6, .drive: 2.3, .ducklings: 1.7, .fishing: 1.3, .bath: 1.1, .trampoline: 1.0, .puddles: 1.7, .garden: 1.6][self] ?? 0.8 }
     var title: String { Routine.all[self]?.title ?? ["pond": "Pond", "ball": "Ball", "snack": "Snack", "butterfly": "Butterfly", "dance": "Dance", "campfire": "Campfire", "trampoline": "Trampoline", "present": "Present", "ducklings": "Ducklings", "puddles": "Puddles",
-        "snowman": "Snowman", "kite": "Kite", "garden": "Garden", "fireworks": "Fireworks", "bath": "Bubble bath"][rawValue] ?? rawValue.capitalized }
+        "snowman": "Snowman", "kite": "Kite", "garden": "Garden", "fireworks": "Fireworks", "bath": "Bubble bath", "fetch": "Fetch"][rawValue] ?? rawValue.capitalized }
     /// The picture on its card.
-    var art: PropArt { Routine.all[self].map { .stage($0.icon.id, $0.icon.frame, 14) } ?? [.pond: .pond, .ball: .ball, .snack: .food(.melon, 1), .dance: .radio, .campfire: .blaze(0), .trampoline: .trampoline, .present: .gift, .ducklings: .duckling, .puddles: .puddle, .snowman: .snowhead, .kite: .kite, .garden: .bloom(0), .fireworks: .burst, .bath: .tubIcon][self] ?? .wing }
+    var art: PropArt { Routine.all[self].map { .stage($0.icon.id, $0.icon.frame, 14) } ?? [.pond: .pond, .ball: .ball, .snack: .food(.melon, 1), .dance: .radio, .campfire: .blaze(0), .trampoline: .trampoline, .present: .gift, .ducklings: .duckling, .puddles: .puddle, .snowman: .snowhead, .kite: .kite, .garden: .bloom(0), .fireworks: .burst, .bath: .tubIcon, .fetch: .tennis][self] ?? .wing }
 }
 
 /// One go at a pastime, from the prop turning up to it leaving.
 struct Play {
     let kind: Pastime, home: CGPoint, spot: CGPoint; var from = CGPoint.zero   // where the character started, and where the prop goes
     var stage = 0, s = 0.0, t = 0.0                   // s: seconds in this stage
-    var pos: CGPoint, z = 0.0, vel = CGVector.zero, vz = 0.0, spin = 0.0, count = 0, timer = 0.0, food = Food.bread, turn = 1.0, shown = 1.0
+    var pos: CGPoint, z = 0.0, vel = CGVector.zero, vz = 0.0, spin = 0.0, count = 0, timer = 0.0, reach = 0.86, food = Food.bread, turn = 1.0, shown = 1.0
     var bits: [Bit] = []
     /// One of several things in a pastime: a can, a balloon, half a melon.
     struct Bit { var art: PropArt, pos: CGPoint, z = 0.0, vel = CGVector.zero, vz = 0.0, angle = 0.0, spin = 0.0, size: Double, alpha = 1.0, loose = false, hit = false }
@@ -57,7 +57,7 @@ extension Scene {
     var isPlaying: Bool { play != nil }
     private var toYou: Double { -.pi / 2 }
 
-    func begin(_ kind: Pastime, _ screen: CGRect) {
+    func begin(_ kind: Pastime, _ screen: CGRect, toward: Double? = nil) {
         // Beside the character and away from the dot, wherever there is room
         let far = kind.reach * body, room = kind.room * body
         let area = screen.shrunk(room, room * flatten), away = heading + .pi
@@ -67,13 +67,16 @@ extension Scene {
         // A grand piano opens to the player's right, so it is played from its left to let you look in: right of the character, or behind or in front if the dot is there
         let grand = kind == .piano, near = [1.5, -1.5].map { CGPoint(x: root.x + 0.9 * body, y: root.y + $0 * body * flatten) }
         let places = grand ? (cos(away) > 0 ? tries.filter { $0.x > root.x + 1.6 * body } + near : near) : tries
-        var spot = places.first { area.contains($0) } ?? (grand ? near[root.y > screen.midY ? 1 : 0] : at(away))
+        var spot = toward.map(at) ?? places.first { area.contains($0) } ?? (grand ? near[root.y > screen.midY ? 1 : 0] : at(away))
         spot.x = max(area.minX, min(spot.x, area.maxX)); spot.y = max(area.minY, min(spot.y, area.maxY))
         var p = Play(kind: kind, home: root, spot: spot, pos: spot)
         p.turn = grand || spot.x > root.x ? 1 : -1; p.food = Food.snacks.randomElement()!
         switch kind {
         case .ball: p.pos.x += p.turn * 2.6 * body; p.vel.dx = -p.turn * 4.2 * body; p.z = 0.9 * body
         case .snack, .dance: p.z = 4 * body
+        case .fetch:   // thrown from the dot, or from that side if the dot is far off
+            let e = onGround(root, dot), n = max(1, hypot(e.dx, e.dy)), far = min(n, 1.3 * body)
+            p.from = CGPoint(x: root.x + e.dx / n * far, y: root.y + e.dy / n * far * flatten); p.pos = p.from; p.z = 0.5 * body
         case .butterfly: p.pos = CGPoint(x: root.x + p.turn * 4 * body, y: root.y + 2 * body); p.z = 1.6 * body
         case .cans, .blast:
             let e = onGround(root, spot), n = max(1, hypot(e.dx, e.dy)), side = CGVector(dx: -e.dy / n, dy: e.dx / n)
@@ -145,6 +148,7 @@ extension Scene {
         case .pond: done = pond(&p, dt)
         case .ball: done = ball(&p, dt, i)
         case .snack: done = snack(&p, dt)
+        case .fetch: done = fetch(&p, dt, i)
         case .butterfly: done = butterfly(&p, dt, i)
         case .dance: done = dance(&p, dt)
         case .fruit: done = fruit(&p, dt)
@@ -211,7 +215,7 @@ extension Scene {
         let h = -Double(rig.yaw), x = Double(p.x) * body, side = Double(p.z) * body
         return (CGPoint(x: root.x + cos(h) * x + sin(h) * side, y: root.y + (sin(h) * x - cos(h) * side) * flatten), Double(p.y) * upright * body)
     }
-    private var upright: Double { Double(rig.project([0, 1, 0]).y) }   // how tall a unit of height looks from above
+    var upright: Double { Double(rig.project([0, 1, 0]).y) }   // how tall a unit of height looks from above
 
     /// Points the gun at something.
     private func aim(at pos: CGPoint, _ z: Double) {
@@ -327,13 +331,69 @@ extension Scene {
         return false
     }
 
+    /// A tennis ball is thrown, and it is chased, picked up in the mouth, brought back and dropped, three times.
+    /// Seconds to bend down for the ball and come up with it. It has it a little before halfway.
+    static let pickup = 0.5
+    /// The ball stays in the mouth, wherever that has just moved to.
+    func keepHold() {
+        guard var p = play, p.kind == .fetch, p.stage == 3 || p.stage == 4 && p.s < 0.25 else { return }
+        let b = beakNow(); p.pos = CGPoint(x: root.x + b.dx * 0.93, y: root.y); p.z = max(0, b.dy - 0.17 * body); play = p; props = draw(p)
+    }
+    private func fetch(_ p: inout Play, _ dt: Double, _ i: SceneInput) -> Bool {
+        let area = (i.safe ?? i.screen).shrunk(1.3 * body, 1.3 * body), fast = min(jumps ? 290 : 900, 280 + 2.9 * body)
+        func roll() {
+            let was = p.vz; fall(&p, dt, bounce: 0.55); if was < -2.2 * body, p.vz > 0 { p.vel.dx *= 0.75; p.vel.dy *= 0.75 }
+            let drag = exp(-dt * (p.z > 0 ? 0.1 : 2.6)); p.vel.dx *= drag; p.vel.dy *= drag
+            p.pos.x += p.vel.dx * dt; p.pos.y += p.vel.dy * dt * flatten; p.spin -= p.vel.dx / (0.17 * body) * dt
+            if p.pos.x < area.minX && p.vel.dx < 0 || p.pos.x > area.maxX && p.vel.dx > 0 { p.vel.dx *= -0.5 }
+            if p.pos.y < area.minY && p.vel.dy < 0 || p.pos.y > area.maxY && p.vel.dy > 0 { p.vel.dy *= -0.5 }
+        }
+        func hold() {   // in the mouth
+            let b = beakNow(), up = { (s: Double) in let x = max(0, min(1, (s / Scene.pickup - 0.42) / 0.40)); return x * x * (3 - 2 * x) }, was = up(p.s - dt), k = p.stage == 2 && was < 1 ? (up(p.s) - was) / (1 - was) : 1
+            p.pos.x += (root.x + b.dx * 0.93 - p.pos.x) * k; p.z += p.pos.y - root.y; p.pos.y = root.y; p.z += (max(0, b.dy - 0.17 * body) - p.z) * k; p.spin = 0
+        }
+        switch p.stage {
+        case 0:   // up and down in your hand
+            face(p.from); p.z = (0.5 + 0.55 * abs(sin(p.s * .pi / 0.4))) * body; p.spin += dt * 5
+            if p.s > 0.8 {
+                // Away over the ground to where there is most room, but not far from a corner it is keeping to
+                let long = (away && perch != .roam ? 5.0 : .random(in: 8...11)) * body, turn = Double.random(in: 0...(2 * .pi))
+                func inside(_ a: Double) -> CGPoint { CGPoint(x: max(area.minX, min(p.home.x + cos(a) * long, area.maxX)), y: max(area.minY, min(p.home.y + sin(a) * long * flatten, area.maxY))) }
+                func score(_ q: CGPoint) -> Double { let d = onGround(p.home, q), o = onGround(dot, q); return min(hypot(d.dx, d.dy), long) + min(hypot(o.dx, o.dy), 2 * body) * 0.5 }
+                let to = (0..<12).map { inside(turn + Double($0) * .pi / 6) }.max { score($0) < score($1) }!
+                let e = onGround(p.from, to), air = 0.85; p.vel = CGVector(dx: e.dx / air * 0.72, dy: e.dy / air * 0.72); p.vz = 13 * body * air - p.z / air; p.next()
+            }
+        case 1:
+            roll(); if p.s < 0.16 { face(p.pos); return false }
+            if drive(p.pos, dt, speed: fast, stop: 0.62 * body), p.z < 0.35 * body || p.s > 8 { face(p.pos); restart(.peck); focus = CGPoint(x: p.pos.x, y: p.pos.y + p.z + 0.17 * body); p.vel = .zero; p.next() }
+        case 2:
+            if p.s >= Scene.pickup * 0.45 { hold() }
+            if p.s > Scene.pickup { focus = nil; p.next() }
+        case 3: if drive(p.home, dt, speed: fast * 0.8, stop: 0) || p.s > 10 { velocity = .zero; go(.idle); p.next() }; hold()
+        case 4:   // drops it at your feet and looks up for more
+            face(p.from)
+            if p.s < 0.25 { hold() } else {
+                if p.timer <= 0 { p.timer = 9; let e = onGround(p.pos, p.from); p.vel = CGVector(dx: e.dx * 1.6, dy: e.dy * 1.6); p.vz = 0.8 * body; p.count += 1 }
+                roll()
+            }
+            if p.s > 0.85 { if p.count < 3 { p.stage = -1; p.from = p.pos; p.next() } else { p.next(); restart(.honk); emitHonk(); hearts(2) } }
+        default: roll(); face(p.from); p.shown = max(0, min(1, (1.6 - p.s) / 0.3)); return p.s > 1.6
+        }
+        return false
+    }
+
+    var licks: Bool { pack.species == .froggo }      // eats with his tongue
+    /// Eats something: `near` is how far this side of its middle, and `up` how high.
+    func meal(_ at: CGPoint, near: Double, up: Double) {
+        focusUp = up; let e = onGround(root, at), n = max(1, hypot(e.dx, e.dy)); focus = CGPoint(x: at.x - e.dx / n * near * body, y: at.y - e.dy / n * near * body * flatten + (up - 0.07) * upright * body)
+    }
     private func snack(_ p: inout Play, _ dt: Double) -> Bool {
         switch p.stage {
-        case 0: fall(&p, dt, bounce: 0.35); face(p.spot); if p.s > 0.9 { p.next() }
-        case 1: if drive(p.spot, dt, speed: 300, stop: 0.86 * body) || p.s > 3 { restart(.eat); p.next() }
+        case 0: fall(&p, dt, bounce: 0.35); face(p.spot); if p.s > 0.9 { p.reach = licks ? 0.86 : rig.necked ? Double(rig.mealAhead(0.34)) + (rig.settles ? 0.21 : 0.28) : max(0.6, min(1.4, Double(rig.noseAhead) + (rig.fruity ? 0.46 : 0.22))); p.next() }      // as far off as its neck is long
+        case 1: if drive(p.spot, dt, speed: 300, stop: p.reach * body) || p.s > 3 { restart(.eat); p.next() }
         case 2:
-            focus = CGPoint(x: p.pos.x - cos(heading) * body * 0.12, y: p.pos.y - sin(heading) * body * 0.12 * flatten + body * 0.16)
-            let n = Int((time + GooseRig.chew * 0.75) / GooseRig.chew)   // bites taken so far
+            meal(p.pos, near: licks ? 0.12 : rig.settles ? 0.21 : rig.fruity ? 0.46 : 0.28, up: licks ? 0.20 : 0.34)
+            let n = Int((time + GooseRig.chew * 0.2) / GooseRig.chew)   // bites taken so far
             if n > p.count {
                 p.count = n
                 for _ in 0..<5 {
@@ -342,11 +402,11 @@ extension Scene {
                 }
             }
             if p.count >= 4 { p.shown = 0 }
-            if time > GooseRig.chew * 4 { focus = nil; p.next(); go(.idle) }
+            if time > GooseRig.chew * 4.3 { focus = nil; p.next(); go(.idle) }
         default:
-            heading = toYou + 0.5 * p.turn
-            if p.s > 0.25, p.count < 9 { p.count = 9; hearts(3) }
-            return p.s > 1.7
+            if p.s > 0.3 { heading = toYou + 0.5 * p.turn }
+            if p.s > 0.5, p.count < 9 { p.count = 9; hearts(3) }
+            return p.s > 1.9
         }
         return false
     }
@@ -530,8 +590,12 @@ extension Scene {
         case .ball:
             let c = CGPoint(x: p.pos.x, y: p.pos.y + p.z + 0.26 * b), s = CGSize(width: 0.62 * b, height: 0.62 * b)
             return [shade(0.8), Prop(art: .ball, pos: c, size: s, layer: layer, angle: p.spin, alpha: a), Prop(art: .gloss, pos: c, size: s, layer: layer, alpha: a)]
+        case .fetch:
+            let held = p.stage == 2 && p.s >= Scene.pickup * 0.45 || p.stage == 3 || p.stage == 4 && p.s < 0.25, s = CGSize(width: 0.34 * b, height: 0.34 * b), over: Prop.Layer = held ? (sin(-Double(rig.yaw)) > 0.35 ? .back : .front) : layer
+            let c = CGPoint(x: p.pos.x, y: p.pos.y + p.z + 0.17 * b)
+            return (held ? [] : [shade(0.45)]) + [Prop(art: .tennis, pos: c, size: s, layer: over, angle: p.spin, alpha: a)]
         case .snack:
-            return [shade(0.7), Prop(art: .food(p.food, min(3, p.stage < 2 ? 0 : p.count)), pos: CGPoint(x: p.pos.x, y: p.pos.y + p.z + 0.22 * b), size: CGSize(width: 0.62 * b, height: 0.62 * b), layer: layer, angle: 0.12 * p.turn, alpha: a)]
+            return [shade(0.7), Prop(art: .food(p.food, min(3, p.stage < 2 ? 0 : p.count)), pos: CGPoint(x: p.pos.x, y: p.pos.y + p.z + 0.22 * b), size: CGSize(width: 0.62 * b, height: 0.62 * b), layer: layer, angle: 0.12 * p.turn, sx: -p.turn, alpha: a)]      // bitten from its side
         case .butterfly:
             let resting = p.stage == 2, bug = Prop(art: .bug, pos: CGPoint(x: p.pos.x, y: p.pos.y + p.z + 0.12 * b), size: CGSize(width: 0.30 * b, height: 0.30 * b), layer: .front, alpha: a)
             let flap = resting ? 0.62 + 0.36 * sin(p.t * 4) : 0.58 + 0.42 * sin(p.t * 26), c = CGPoint(x: p.pos.x, y: p.pos.y + p.z + 0.13 * b), w = 0.33 * b

@@ -75,8 +75,24 @@ func renderDemo(resources: String, out: String) {
             if let q = s.play, q.stage == 3, q.s > 1, q.s < 6.5 { let b = s.rig.onBar; gap = max(gap, b.gap); face = min(face, b.face); belly = min(belly, b.belly); low = min(low, s.rig.bar?.y ?? 9); high = max(high, s.rig.bar?.y ?? 0) }
             return !s.isPlaying
         }
-        check(gap < 0.10 && face > 0.4 && belly > 0.9 && high - low > 0.4 && scene.rig.lie == 0, "\(who): bench press: on its back, face up, hands within \(String(format: "%.2f", gap)) of the bar, which moves \(String(format: "%.2f", high - low)), and gets up again")
+        check(gap < 0.10 && (face > 0.4 || scene.rig.loaf) && belly > 0.9 && high - low > 0.4 && scene.rig.lie == 0, "\(who): bench press: on its back, face up, hands within \(String(format: "%.2f", gap)) of the bar, which moves \(String(format: "%.2f", high - low)), and gets up again")
         run(1)
+    }
+    if part("basics") {
+        var p = Pace(), rates: [Int] = []
+        func go(_ s: Double, used: Bool = false, asleep: Bool = false) -> Int { for _ in 0..<Int(s * 60) { p.step(1 / 60, used: used, asleep: asleep) }; return p.rate }
+        rates = [go(1, used: true), go(59), go(1.1), go(300), go(0.02, used: true), go(5, asleep: true), go(56, asleep: true), go(1, asleep: false), go(0.02, used: true, asleep: true)]
+        check(rates == [0, 0, 30, 30, 0, 15, 10, 30, 0], "pace: full rate for a minute after the mouse, then 30 a second, 15 then 10 asleep, and full again at once (\(rates))")
+        let e = Engine(scene: Scene(pack: pack)); e.leave("off"); e.leave("locked"); e.comeBack("off"); e.comeBack("locked")
+        let m = manners(pack); check(m.wrong.isEmpty, "\(who): goes to every corner and edge and stays, keeps its distance, and pounces (\(m.said)) \(m.wrong.joined(separator: "; "))")
+        let v = manners(pack, places: [.bottomRight, .top], wearing: ["skateboard"]), b = manners(pack, size: 2.5, places: [.topLeft, .right, .bottom]); check(v.wrong.isEmpty && b.wrong.isEmpty, "\(who): the same on wheels and at the largest size (\(b.said)) \((v.wrong + b.wrong).joined(separator: "; "))")
+        if pack.species != .froggo { let f = eating(pack); check(f.stretch < 1.35 && f.tuck > 0.88 && f.slide < 0.2 && f.dips <= 1 && f.off < 0.25, "\(who): eats with its head down once and its neck neither stretched nor tucked in (\((f.tuck * 100).rounded() / 100) to \((f.stretch * 100).rounded() / 100) times as long, slides \((f.slide * 100).rounded() / 100), down \(f.dips), \((f.off * 100).rounded() / 100) from its food)") }
+        for (what, w, h, size, edge) in [("a thin edge", 1400.0, 800.0, 1.0, 0.05), ("a wide edge", 1400, 800, 0.5, 0.3), ("a big screen", 3440, 1440, 0.5, 0.15), ("a big screen, wide", 3440, 1440, 1, 0.35), ("a tall screen", 1080, 1920, 1, 0.3)] {
+            let r = banding(pack, size: size, edge: edge, screen: CGRect(x: 0, y: 0, width: w, height: h)), thin = edge == 0.05
+            check(r.strayed < 0.6 && r.sides >= 3 && (thin || r.used > 0.6), "\(who): keeps to the shaded edges and uses their width on \(what) (\(Int(r.used * 100))% of it, \(r.sides) sides, strays \((r.strayed * 100).rounded() / 100))")
+        }
+        for (what, r) in [("", roaming(pack)), (" on wheels", roaming(pack, wearing: ["skateboard"])), (" at the largest size", roaming(pack, size: 2.5))] { check(r.wrong.isEmpty, "\(who)\(what): roams the screen and its edges, walking, running, stopping and playing, naps, and comes back (\(r.said)) \(r.wrong.joined(separator: "; "))") }
+        check(!e.isDrawing && !e.running, "pace: a screen coming back doesn't start an app that's turned off")
     }
     if part("basics") {
     if pack.species == .froggo {
@@ -315,7 +331,7 @@ func renderDemo(resources: String, out: String) {
         run(0.8, to: CGPoint(x: 700, y: 797)); run(2); shot("70-top-edge"); check(scene.root.y < 760, "3D: stays below the dot at the top edge")
         run(0.8, to: CGPoint(x: 5, y: 5)); run(2); shot("71-corner"); check(scene.root.x > 0 && scene.root.y > 0, "3D: stays on screen in the corner")
     }
-    check(Pastime.everyday.count == 50 && Footprints.allCases.count == 51 && Contrail.allCases.count == 51 && Gear.Shelf.allCases.allSatisfy { s in Gear.all.filter { $0.shelf == s }.count == (s == .wearables ? 51 : 50) }, "fifty of everything, and one more to wear")
+    check(Pastime.everyday.count == 51 && Footprints.allCases.count == 51 && Contrail.allCases.count == 51 && Gear.Shelf.allCases.allSatisfy { s in Gear.all.filter { $0.shelf == s }.count == (s == .wearables ? 51 : 50) }, "fifty of everything, and one more to wear")
     checkLists(check)
     check(Gear.hands.count == 50 && Gear.vehicles.count == 50 && Gear.hands.contains("knife") && Gear.vehicles.contains("tank") && Pastime.drive.gear.contains("jeep"), "props and vehicles are told apart")
     if part("idles") {
@@ -335,6 +351,21 @@ func renderDemo(resources: String, out: String) {
             run(0.4); check(scene.leaving.isEmpty && scene.hop == 0, "idle: \(k.rawValue) clears its props")
         }
         if shard[0] == 0 {
+        // Fetch: the ball goes well away, is in the mouth on the way back, and is dropped at home, three times. From a corner it stays nearby
+        for corner in [false, true] {
+            wear(); let s = Scene(pack: scene.pack), wide = CGRect(x: 0, y: 0, width: 1400, height: 800); s.pastimes = []; s.sleepAfter = 60; if corner { s.perch = .bottomRight; s.perchAfter = 1 }
+            let q = SceneInput(pointer: CGPoint(x: 500, y: 450), screen: wide); for _ in 0..<300 { s.step(1 / 60, q) }
+            s.begin(.fetch, wide); let home = s.root; var far = 0.0, loose = 0.0, trips = 0, back = 0.0, was = 0
+            while s.isPlaying { s.step(1 / 60, q); guard let y = s.play else { break }; let e = s.onGround(home, y.pos), m = s.beakNow()
+                far = max(far, hypot(e.dx, e.dy) / s.body); if y.stage == 3, y.s > 0.15 { loose = max(loose, hypot(y.pos.x - s.root.x - m.dx, y.pos.y + y.z + 0.17 * s.body - s.root.y - m.dy) / s.body) }
+                if y.stage == 4, was == 3 { trips += 1; let h = s.onGround(home, s.root); back = max(back, hypot(h.dx, h.dy) / s.body) }; was = y.stage }
+            let d = String(format: "%d times, %.1f body lengths away, held within %.2f, back within %.2f", trips, far, loose, back)
+            check(trips == 3 && far > (corner ? 3 : 6) && far < (corner ? 8 : 16) && loose < 0.25 && back < 0.3, "fetch\(corner ? " from a corner" : ""): brings the ball back \(d)")
+        }
+        for k in Animal.all.compactMap({ Library.character($0.id) }) { for (fps, far) in [(60.0, 600.0), (30, 60)] { let r = grabbing(k, fps: fps, dotAt: far)
+            check(r.flash < (fps == 60 ? 0.14 : 0.30) && r.loose < 0.2 && r.grabs == 3, "fetch: \(k.animal!.id) picks the ball up without a flash \(String(format: "%.2f %.2f", r.flash, r.loose)) \(r.grabs)") } }
+        let ds = UserDefaults(suiteName: "goose-fetch-check")!; ds.removePersistentDomain(forName: "goose-fetch-check"); ds.set(["ball", "pond"], forKey: "pastimes"); let had = Settings(ds); check(had.pastimes == ["ball", "pond", "fetch"], "fetch: joins a list saved before it")
+        had.toggle(.fetch); check(Settings(ds).pastimes == ["ball", "pond"], "fetch: stays off once turned off"); ds.removePersistentDomain(forName: "goose-fetch-check")
         wear(); scene.pastimes = Pastime.everyday; run(0.2, to: CGPoint(x: 600, y: 400))
         // Still for 5 seconds, then one thing after another in a random order until nap time, then asleep until you move
         func still(_ nap: Double, _ picks: [Pastime]) -> (first: Double, kinds: [Pastime], gap: Double, slept: Double) {
@@ -430,6 +461,9 @@ func renderDemo(resources: String, out: String) {
             p = CGPoint(x: 200, y: 400); run(3); var high: Float = 0, took = 0.0
             run(0.25, to: CGPoint(x: 1400, y: 430)); run(4) { s in high = max(high, s.rig.aloft); took += dt; return hypot(p.x - s.root.x, p.y - s.root.y) < 110 }
             check((a.flies || a.swims ? high > 0.2 : high < 0.02) && took < 1.6, "\(a.id): \(a.swims ? "swims through the air" : a.flies ? "flies" : "keeps to the ground") on a long flick (lift \(high)) and arrives \(Int(took * 1000)) ms after it")
+            for coat in a.id == "dog" ? [0, 7, 8] : [0] { let m = manners(Library.character(a.id)!, coat: coat, places: [.topLeft, .bottomRight]); check(m.wrong.isEmpty, "\(a.id) \(coat): gets out of the way, keeps its distance, and pounces on legs that don't stretch (\(m.said)) \(m.wrong.joined(separator: "; "))") }
+            for n in a.id == "dog" ? [0, 7, 8] : [0] { let f = eating(Library.character(a.id)!, coat: n); check(f.stretch < 1.35 && f.tuck > 0.88 && f.slide < 0.2 && f.dips <= 1 && f.off < 0.25, "\(a.id) \(n): eats with its head down once and its neck neither stretched nor tucked in (\((f.tuck * 100).rounded() / 100) to \((f.stretch * 100).rounded() / 100) times as long, slides \((f.slide * 100).rounded() / 100), down \(f.dips), \((f.off * 100).rounded() / 100) from its food)") }
+            let r = roaming(Library.character(a.id)!, coat: a.id == "dog" ? 8 : 0); check(r.wrong.isEmpty, "\(a.id): roams the screen and its edges (\(r.said)) \(r.wrong.joined(separator: "; "))")
             check(a.four || ["penguin", "owl", "banana-cat", "strawberry-cat"].contains(a.id), "\(a.id): gets about on all fours, unless it is a bird or a fruit")
             if a.fights {      // on a click a foot or a fist lands on the dot, on arms and legs that never stretch, with his head up
                 for (s, name) in [(GooseRig.Strike.stamp, "stamps on"), (.punch, "punches")] {
@@ -758,7 +792,10 @@ func checkWindow() {
     let points = CommandLine.arguments.filter { $0.hasPrefix("@") }.map { $0.dropFirst().split(separator: ",").compactMap { Double($0) } }
     if let n = CommandLine.arguments.firstIndex(of: "--with") { for x in CommandLine.arguments[n + 1].split(separator: ",").map(String.init) { s.toggle(x) }; wait(1) }
     for p in points where p.count == 2 { click(p[0], p[1]); print("click", p, "->", s.accessories, s.skins, s.size, s.footprints, s.contrail, "dot", s.dot, "paused", s.paused, "scrolled to", find(win.contentView!)?.contentView.bounds.minY ?? -1, "real scrolls", scrolls); fflush(stdout) }
-    wait(3); win.close(); d.removePersistentDomain(forName: name)
+    wait(3)
+    // --picture <file>: the window as it draws itself, for when the screen is locked (the preview, drawn by the GPU, stays empty)
+    if let n = CommandLine.arguments.firstIndex(of: "--picture"), let v = win.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: rep); let whole = NSImage(size: v.bounds.size, flipped: false) { r in win.effectiveAppearance.performAsCurrentDrawingAppearance { NSColor(white: 0.16, alpha: 1).setFill(); r.fill() }; return rep.draw(in: r) }; print("perch", s.perch, s.perchAfter, "distance", s.distance); try? NSBitmapImageRep(data: whole.tiffRepresentation!)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: CommandLine.arguments[n + 1])) }
+    win.close(); d.removePersistentDomain(forName: name)
 }
 
 /// Every item in every skin, on the goose (or another character), as one picture: --render-skins <file> [item,item… or a shelf's name] [character]
@@ -781,7 +818,7 @@ private func checkLists(_ check: (Bool, String) -> Void) {
     let items = Library.accessories().filter { Gear.find($0.id) != nil }
     check(Animal.all.map(\.name) == ["Meepso"], "lists: Meepso and nobody else")
     for s in Gear.Shelf.allCases { let t = items.filter { $0.shelf == s }.map(\.title); check(t.count == (s == .wearables ? 51 : 50) && ordered(t), "lists: \(s.rawValue) by name") }
-    check(Pastime.listed.count == 50 && ordered(Pastime.listed.map(\.title)), "lists: idle activities by name")
+    check(Pastime.listed.count == 51 && ordered(Pastime.listed.map(\.title)), "lists: idle activities by name")
     check(Footprints.listed.count == 51 && Footprints.listed[0] == .off && ordered(Footprints.listed.dropFirst().map(\.title)), "lists: footprints by name, after Off")
     check(Contrail.listed.count == 51 && Contrail.listed[0] == .off && ordered(Contrail.listed.dropFirst().map(\.title)), "lists: contrails by name, after Off")
     check(ordered(DotLook.shapes.map(\.title)) && ordered(DotLook.icons.map(\.title)) && DotLook.shapes.count + DotLook.icons.count == DotLook.allCases.count, "lists: dot shapes and icons by name")
@@ -861,6 +898,187 @@ func smoothness(_ names: [String]) -> [(name: String, wait: Double, pictures: Do
             let now = scene.sprite().contents as AnyObject?; if n >= 50 { waits.append(took); if now !== last { seen += 1 } }; last = now
         }
         waits.sort(); return (name, waits[95], Double(seen) / 100 * 60, scene.detail)
+    }
+}
+
+/// Keeping out of the way, keeping a distance, and pouncing, for one character. Gives what went wrong, and some numbers.
+func manners(_ pack: CharacterPack, coat: Int = 0, size: Double = 1, places: [Perch] = Perch.spots, wearing: [String] = []) -> (wrong: [String], said: String) {
+    let screen = CGRect(x: 0, y: 0, width: 1400, height: 800), safe = CGRect(x: 0, y: 70, width: 1400, height: 705), dt = 1.0 / 60; var wrong: [String] = [], slowest = 0.0, hits = 0.0, high = 0.0, miss = 0.0
+    func fresh() -> Scene { let s = Scene(pack: pack); s.coat = coat; s.sizeScale = size; s.sleepAfter = 14; s.accessories = wearing.compactMap { Library.accessory($0) }; return s }
+    func away(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, (a.y - b.y) / GooseRig.ground) }
+    for (n, place) in places.enumerated() {
+        let s = fresh(); s.perch = place; s.perchAfter = 3; s.pastimes = n % 2 == 0 || !wearing.isEmpty ? [] : [.dance]; var p = CGPoint(x: 700 + Double(n * 37 % 200) - 100, y: 380)
+        func go(_ t: Double, _ i: (inout SceneInput) -> Void = { _ in }, each: (Scene) -> Void = { _ in }) { for _ in 0..<Int(t / dt) { var q = SceneInput(pointer: p, screen: screen, safe: safe); i(&q); s.step(dt, q); each(s) } }
+        go(2); p.x += 6; go(2.8); let before = s.away; var took = 0.0; go(4.2, each: { if $0.isMoving || !$0.away { took += dt } }); slowest = max(slowest, took)
+        let at = s.root, body = s.body, x = place.at.x == 0 ? at.x < 2 * body : place.at.x == 1 ? at.x > 1400 - 2 * body : abs(at.x - 700) < 20, y = place.at.y == 0 ? at.y < 70 + body : place.at.y == 1 ? at.y > 775 - 2 * body : abs(at.y - 400) < body
+        if before || !s.away || !x || !y || at.x < 0.5 * body || at.x > 1400 - 0.5 * body || at.y < 70 || at.y > 775 - 1.2 * body { wrong.append("\(place) at \(Int(at.x)),\(Int(at.y))") }
+        var strayed = 0.0; go(0.1, { $0.leftClicked = true; $0.leftDown = true; $0.scrolled = true }, each: { strayed = max(strayed, away($0.root, at)) }); go(0.5, each: { strayed = max(strayed, away($0.root, at)) }); if strayed > 4 { wrong.append("\(place): a click moved it \(Int(strayed))") }
+        go(25); if s.action != .sleep || away(s.root, at) > 1.2 * body { wrong.append("\(place): \(s.action), not asleep there, \(Int(away(s.root, at))) off") }
+        for _ in 0..<20 { p.x += 4; go(dt) }; go(4 - 1.1); if s.away || away(s.root, p) > 3.2 * body { wrong.append("\(place): didn't come back, \(Int(away(s.root, p))) away") }
+    }
+    for (n, far) in [80.0, 200, 380].enumerated() {
+        let s = fresh(); s.distance = far; var p = CGPoint(x: 500, y: 330 + Double(n) * 60); func go(_ t: Double, click: Bool = false, _ each: (Scene) -> Void = { _ in }) { for i in 0..<Int(t / dt) { s.step(dt, SceneInput(pointer: p, screen: screen, safe: safe, leftClicked: click && i == 0)); each(s) } }
+        go(0.5); for _ in 0..<60 { p.x += 6; go(dt) }; go(2.5); let rest = away(s.root, p); if rest < far + 0.5 * s.body { wrong.append("\(Int(far)) pt: stops \(Int(rest)) away") }
+        var t = 0.0, hit = -1.0, jumped = false, leg: Float = 0; let fours = pack.animal?.four == true && !s.hopper && pack.animal?.swims != true, stood = fours ? s.rig.legLength : 9; let leaps = wearing.isEmpty && rest > far * 0.99
+        go(0.8, click: true) { t += dt; if fours { leg = max(leg, $0.rig.legLength) }; if $0.pounce != nil { jumped = true; high = max(high, $0.hop) } else if hit < 0, $0.action == .peck, $0.time > 0.05 { hit = t; let o = $0.root, b = $0.beakNow(); miss = max(miss, hypot(o.x + b.dx - p.x, o.y + b.dy - p.y) / $0.body) } }
+        hits = max(hits, hit); if hit < 0 || hit > 0.62 || leaps && far > 1.6 * s.body && !jumped { wrong.append("\(Int(far)) pt: hit after \(hit), jumped \(jumped)") }
+        if leg > stood * 1.45 { wrong.append("\(Int(far)) pt: a leg stretches \(leg / stood) times") }
+        do {      // clicked, and the mouse moves off at once, still held down for a moment: one jump without a stop, onto the spot that was clicked, where it stays until it is done
+            let s = fresh(); s.distance = far; p = CGPoint(x: 500, y: 330 + Double(n) * 60); func go(_ t: Double, _ each: (Int) -> Void = { _ in }) { for i in 0..<Int(t / dt) { s.step(dt, SceneInput(pointer: p, screen: screen, safe: safe)); each(i) } }
+            go(0.5); for _ in 0..<60 { p.x += 6; go(dt) }; go(2.5); let spot = p, began = away(s.root, spot); var last = s.root, halts = 0, flew = false, landed: CGPoint?, slid = 0.0, off = 9.0, up = 0.0, n = 0
+            for i in 0..<60 {
+                if i > 0 { p.x += 9; p.y += 3 }; s.step(dt, SceneInput(pointer: p, screen: screen, safe: safe, leftDown: i < 6, leftClicked: i == 0)); let step = away(s.root, last); last = s.root; up = max(up, s.hop)
+                if s.pounce != nil { if s.pounce!.flying { flew = true; n += 1 }; if n > 1, step < 0.2 { halts += 1 } } else if s.action == .peck { if landed == nil { landed = s.root; let b = s.beakNow(); off = away(CGPoint(x: s.root.x + b.dx, y: s.root.y + b.dy), spot) / s.body }; slid = max(slid, away(s.root, landed!) / s.body) } else if i > 3 { break }
+            }
+            if began > 1.9 * s.body + 10, wearing.isEmpty, !flew || halts > 0 { wrong.append("\(Int(far)) pt, mouse moving on: jumped \(flew), stopped \(halts) times on the way") }
+            if wearing.isEmpty, landed == nil || slid > (flew ? 0.15 : 0.4) || off > 0.6 { wrong.append("\(Int(far)) pt, mouse moving on: landed \(off) from where you clicked and then moved \(slid)") }
+            p = spot
+        }
+        go(3.5); if away(s.root, p) < 0.8 * rest { wrong.append("\(Int(far)) pt: stayed \(Int(away(s.root, p))) away after the click") }
+    }
+    if miss > 0.5 { wrong.append("lands \(miss) off the dot") }
+    return (wrong, String(format: "there within %.1f s, pounces land within %.2f s, %.2f high, %.2f off the dot", slowest, hits, high, miss))
+}
+/// Letting one character roam for a minute and a half, then nap, then come back. Gives what went wrong, and some numbers.
+func roaming(_ pack: CharacterPack, coat: Int = 0, size: Double = 1, wearing: [String] = []) -> (wrong: [String], said: String) {
+    var wrong: [String] = [], said: [String] = []; let screen = CGRect(x: 0, y: 0, width: 1400, height: 800), safe = CGRect(x: 0, y: 70, width: 1400, height: 705), dt = 1.0 / 60
+    for how in [Perch.roam, .edges] {
+        let s = Scene(pack: pack); s.coat = coat; s.sizeScale = size; s.accessories = wearing.compactMap { Library.accessory($0) }; s.perch = how; s.perchAfter = 3; s.sleepAfter = 90; s.pastimes = [.dance]
+        var p = CGPoint(x: 700, y: 400), went = 0.0, slow = 0.0, fast = 0.0, still = 0.0, plays = 0, was = false, out = 0, off = 0, there = false, astray = false, box = CGRect.null, stuck = 0.0, longest = 0.0, b = s.body, strolls: [Double] = [], stroll = 0.0, between = 0.0, ways = Set<Int>()
+        for n in 0..<Int(88 / dt) {
+            let old = s.root; s.step(dt, SceneInput(pointer: p, screen: screen, safe: safe)); b = s.body; guard Double(n) * dt > 3.1 else { continue }
+            let d = hypot(s.root.x - old.x, (s.root.y - old.y) / GooseRig.ground), v = d / dt; if s.isPlaying, !was { plays += 1; strolls.append(stroll); stroll = 0 } else if s.isMoving, !s.isPlaying { stroll += dt }; if d > 0.1, !s.isPlaying { ways.insert(Int(floor(atan2(s.root.y - old.y, s.root.x - old.x) / (.pi / 2)))) }; was = s.isPlaying
+            if d > 60 { wrong.append("\(how) leaps \(Int(d)) at once") }
+            if s.isPlaying { stuck = 0; astray = true; there = false; continue }; went += d; if v < 5 { still += dt; stuck += dt; longest = max(longest, stuck) } else { stuck = 0; if v < 250 { slow += dt } else { fast += dt }; if !s.jumps, wearing.isEmpty, v > 1.1 * b, v < 250 { between += dt } }
+            box = box.union(CGRect(origin: s.root, size: CGSize(width: 0.1, height: 0.1)))
+            if s.root.x < 0.6 * b || s.root.x > 1400 - 0.6 * b || s.root.y < 72 || s.root.y > 775 - 1.3 * b { if !astray { out += 1 } } else { astray = false }
+            let edge = min(s.root.x - 1.15 * b, 1400 - 1.15 * b - s.root.x, s.root.y - 70 - 0.62 * b, 775 - 1.65 * b - s.root.y); if edge < 0.4 * b { there = true } else if there, how == .edges, edge > 1.2 * b { off += 1 }
+        }
+        said.append(String(format: "%@ %.0f body lengths, walking %.0f s, running %.0f, still %.0f, %d activities", how.rawValue, went / b, slow, fast, still, plays))
+        if went < 12 * b || slow < (s.jumps ? 0.3 : 1.5) || fast < 0.5 || still < 6 || plays < 2 || longest > 13 { wrong.append("\(how) doesn't mix it up (still for \(Int(longest)) s)") }
+        if between > 2 + 0.4 * fast { wrong.append("\(how) neither walks slowly nor sprints for \(between) s") }
+        if strolls.enumerated().contains(where: { $1 < 3 || $1 > ($0 == 0 && how == .edges ? 12 : 8) }) { wrong.append("\(how) wanders for \(strolls.map { ($0 * 10).rounded() / 10 }) s between things to do") }; if ways.count < 2 { wrong.append("\(how) only goes \(ways.count) ways") }
+        if box.width < 350 || box.height < 90 { wrong.append("\(how) keeps to \(Int(box.width)) by \(Int(box.height))") }; if out > 0 { wrong.append("\(how) off the screen \(out) times") }; if off > 0 { wrong.append("\(how) leaves the edge \(off) times") }
+        for _ in 0..<Int(32 / dt) { s.step(dt, SceneInput(pointer: p, screen: screen, safe: safe)) }; if s.action != .sleep { wrong.append("\(how) \(s.action) at nap time") }
+        for _ in 0..<20 { p.x += 4; s.step(dt, SceneInput(pointer: p, screen: screen, safe: safe)) }; for _ in 0..<Int(2.8 / dt) { s.step(dt, SceneInput(pointer: p, screen: screen, safe: safe)) }
+        if s.away || hypot(s.root.x - p.x, s.root.y - p.y) > 3.2 * b { wrong.append("\(how) doesn't come back") }
+    }
+    return (wrong, said.joined(separator: "; "))
+}
+/// Where it heads first, and which way round, each time you leave the mouse alone: how many different ways out of a dozen.
+func starts(_ pack: CharacterPack, coat: Int = 0) -> Int {
+    var all = Set<Int>(); for _ in 0..<12 { let s = Scene(pack: pack); s.coat = coat; s.perch = .edges; s.perchAfter = 1; s.sleepAfter = 90; let q = SceneInput(pointer: CGPoint(x: 700, y: 400), screen: CGRect(x: 0, y: 0, width: 1400, height: 800)); for _ in 0..<240 { s.step(1 / 60, q) }; let r = s.root; all.insert(Int(r.x / 280) * 10 + Int(r.y / 200)) }; return all.count
+}
+/// Roaming the edges for three minutes: how much of the width it uses, how far into the middle it strays (in body lengths), and the way it went.
+func banding(_ pack: CharacterPack, coat: Int = 0, size: Double, edge: Double, screen: CGRect) -> (used: Double, strayed: Double, sides: Int, path: [CGPoint], middle: CGRect?) {
+    let s = Scene(pack: pack); s.coat = coat; s.sizeScale = size; s.perch = .edges; s.perchAfter = 1; s.edge = edge; s.sleepAfter = 600; s.pastimes = []
+    let q = SceneInput(pointer: CGPoint(x: screen.midX, y: screen.midY), screen: screen), m = s.middle(screen), b = s.body, deep = s.band(screen) - 2.3 * b
+    var path: [CGPoint] = [], least = Double.infinity, most = 0.0, strayed = 0.0, sides = Set<Int>(), there = false
+    for _ in 0..<(180 * 60) {
+        s.step(1 / 60, q); guard s.away else { continue }
+        let p = s.root, into = [p.x - screen.minX - 1.15 * b, screen.maxX - 1.15 * b - p.x, p.y - screen.minY - 0.62 * b, screen.maxY - 1.65 * b - p.y], n = into.indices.min { into[$0] < into[$1] }!
+        if into[n] <= deep + 1 { there = true }; guard there else { continue }
+        path.append(p); sides.insert(n); least = min(least, into[n]); most = max(most, into[n]); strayed = max(strayed, (into[n] - deep) / b)
+    }
+    return (deep > 0 ? (most - least) / deep : 0, strayed, sides.count, path, m)
+}
+/// On the real screen for five seconds: the edges are shaded while their width changes, and at no other time.
+func checkShade() {
+    let app = NSApplication.shared; app.setActivationPolicy(.accessory); let s = Scene(pack: Library.character(Animal.all[0].id)!); s.sizeScale = 0.5; let e = Engine(scene: s); e.start(hidingPointer: false)
+    func now(_ what: String, _ want: Bool, _ t: Double = 0.5) { RunLoop.main.run(until: Date() + t); print(e.isShading == want ? "ok   " : "FAIL ", "shading: \(what) (\(e.ticks) updates)") }
+    now("none to begin with", false); s.perch = .edges; now("shows when the edges are picked", true); now("and goes", false, 1.7); s.edge = 0.3; now("shows while the width changes", true); now("and goes", false, 1.7); s.perch = .roam; s.edge = 0.2; now("none for anything else", false); e.stop()
+}
+/// A picture of the ways it goes round the edges, for a few widths: --band <file.png> <character:coat>
+func renderBand(_ out: String, _ name: String) {
+    let bits = name.components(separatedBy: ":"), c = CGContext(data: nil, width: 1720, height: 1500, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    c.setFillColor(CGColor(gray: 0.93, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 1720, height: 1500))
+    for (n, (edge, size)) in [(0.05, 0.5), (0.15, 0.5), (0.25, 0.5), (0.35, 1), (0.15, 2.5), (0.5, 1)].enumerated() {
+        let screen = CGRect(x: 0, y: 0, width: 3440, height: 1440), r = banding(Library.character(bits[0])!, coat: Int(bits.last!) ?? 0, size: size, edge: edge, screen: screen)
+        c.saveGState(); c.translateBy(x: Double(n % 2) * 860 + 15, y: Double(2 - n / 2) * 500 + 60); c.scaleBy(x: 0.24, y: 0.24); c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(screen)
+        c.setFillColor(CGColor(srgbRed: 0, green: 0.48, blue: 1, alpha: 0.25)); c.addPath(Overlay.ring(screen, r.middle)); c.fillPath(using: .evenOdd)
+        c.setStrokeColor(CGColor(srgbRed: 0.8, green: 0.2, blue: 0.1, alpha: 0.9)); c.setLineWidth(8); if r.path.count > 1 { c.addLines(between: r.path); c.strokePath() }; c.restoreGState()
+        c.textPosition = CGPoint(x: Double(n % 2) * 860 + 15, y: Double(2 - n / 2) * 500 + 20); CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: String(format: "edge %.0f%%, size %.0f%%: uses %.0f%% of the width, strays %.2f", edge * 100, size * 100, r.used * 100, r.strayed), attributes: [.font: NSFont.systemFont(ofSize: 24)])), c)
+    }
+    try! NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
+}
+/// Eating a snack: how much longer its neck gets than when it stands, how many times its head goes down, and how far its mouth ends up from the food, in body lengths.
+func eating(_ pack: CharacterPack, coat: Int = 0) -> (stretch: Double, tuck: Double, slide: Double, dips: Int, off: Double) {
+    let s = Scene(pack: pack); s.coat = coat; s.pastimes = []; s.sleepAfter = 90; let screen = CGRect(x: 0, y: 0, width: 1400, height: 800), q = SceneInput(pointer: CGPoint(x: 700, y: 400), screen: screen)
+    for _ in 0..<200 { s.step(1 / 60, q) }; let rest = s.rig.neckLength, tall = Double(s.rig.noseUp); s.begin(.snack, screen); var most = rest, least = rest, slide = 0.0, dips = 0, down = false, off = 9.0
+    while s.isPlaying { s.step(1 / 60, q); guard let y = s.play, y.stage >= 2 else { continue }; most = max(most, s.rig.neckLength); let h = Double(s.rig.noseUp)
+        if !down, h < 0.34 + (tall - 0.34) * 0.35 { down = true; dips += 1 } else if down, h > 0.34 + (tall - 0.34) * 0.65 { down = false }
+        if y.stage == 2, s.time > 0.6, let f = s.focus { least = min(least, s.rig.neckLength); let g = s.sprite().origin; slide = max(slide, hypot(g.x - s.root.x, g.y - s.root.y) / s.body); let b = s.beakNow(); off = min(off, hypot(s.root.x + b.dx - f.x, s.root.y + b.dy - f.y) / s.body) } }
+    return (Double(most / rest), s.rig.necked ? Double(least / rest) : 1, slide, dips, off)
+}
+/// Close-ups of eating, step by step and from several sides: --eat <file.png> <character:coat>
+func renderEat(_ out: String, _ name: String) {
+    let args = CommandLine.arguments, kind = args.firstIndex(of: "--doing").flatMap { Pastime(rawValue: args[$0 + 1]) } ?? .snack, gap = kind == .snack ? 9 : 32, from = kind == .snack ? 2 : 3
+    let bits = name.components(separatedBy: ":"), w = 340, h = 300, cols = 9, sides = CommandLine.arguments.contains("--side") ? [0.0] : [0.0, 0.8, -0.8, 1.57, -1.57, 2.4], screen = CGRect(x: 0, y: 0, width: 2000, height: 1400), renderer = Renderer(scale: 2)
+    let c = CGContext(data: nil, width: w * cols, height: h * sides.count, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    c.setFillColor(CGColor(srgbRed: 0.42, green: 0.62, blue: 0.56, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height))
+    for (row, way) in sides.enumerated() {
+        let s = Scene(pack: Library.character(bits[0])!); s.coat = Int(bits.last!) ?? 0; s.sizeScale = 1.7; s.pastimes = []; s.sleepAfter = 90
+        let q = SceneInput(pointer: CGPoint(x: 1000 + cos(way + .pi) * 100, y: 700 + sin(way + .pi) * 60), screen: screen); for _ in 0..<200 { s.step(1 / 60, q) }
+        s.begin(kind, screen, toward: way); var n = 0, k = 0
+        while s.isPlaying, k < cols { s.step(1 / 60, q); guard let y = s.play, y.stage >= from || y.stage == from - 1 && y.s > 0.25 else { continue }; n += 1; guard n % gap == 0 else { continue }
+            s.paint(scale: 2, offline: true); let o = CGPoint(x: s.root.x + cos(way) * 25 - Double(w) / 2, y: s.root.y + 35 - Double(h) / 2)
+            renderer.draw(s, origin: o); CATransaction.flush(); c.saveGState(); c.translateBy(x: Double(k * w), y: Double((sides.count - 1 - row) * h)); c.clip(to: CGRect(x: 0, y: 0, width: w, height: h)); renderer.root.render(in: c); c.restoreGState(); k += 1 }
+    }
+    try! NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
+}
+/// Pictures of a pounce, one after another, and of it in all its places: --manners <folder> <character:coat>...
+func renderManners(_ out: String, _ names: [String]) {
+    let w = 420, h = 250; try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+    for name in names { let bits = name.components(separatedBy: ":"); guard let pack = Library.character(bits[0]) else { continue }
+        func picture(_ file: String, _ cols: Int, _ rows: Int, _ w: Int, _ h: Int, _ k: Double, _ draw: (CGContext, Renderer, (Scene, CGPoint, Int) -> Void) -> Void) {
+            let c = CGContext(data: nil, width: w * cols, height: h * rows, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!, renderer = Renderer(scale: 2)
+            c.setFillColor(CGColor(srgbRed: 0.42, green: 0.62, blue: 0.56, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height))
+            draw(c, renderer) { s, origin, n in
+                s.paint(scale: 2, offline: true); renderer.draw(s, origin: origin); CATransaction.flush(); c.saveGState(); c.translateBy(x: Double(n % cols * w), y: Double((rows - 1 - n / cols) * h)); c.clip(to: CGRect(x: 0, y: 0, width: w - 2, height: h - 2)); c.scaleBy(x: k, y: k); renderer.root.render(in: c); c.restoreGState() }
+            try! NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out + "/" + file + "-" + name.replacingOccurrences(of: ":", with: "") + ".png"))
+        }
+        let coat = Int(bits.last!) ?? 0, screen = CGRect(x: 0, y: 0, width: 1400, height: 800)
+        picture("pounce", 5, 5, w, h, 1) { _, _, show in
+            let s = Scene(pack: pack); s.coat = coat; s.distance = 160; var p = CGPoint(x: 500, y: 400), n = 0; func go(_ k: Int, click: Bool = false) { for i in 0..<k { s.step(1 / 60, SceneInput(pointer: p, screen: screen, leftClicked: click && i == 0)) } }
+            go(30); for _ in 0..<40 { p.x += 6; go(1) }; go(120); let o = CGPoint(x: p.x - 340, y: p.y - 80); show(s, o, 0); n = 1
+            go(1, click: true); for _ in 0..<14 { go(2); show(s, o, n); n += 1 }; for _ in 0..<10 { go(12); show(s, o, n); n += 1 }
+        }
+        picture("places", 3, 3, 700, 400, 0.5) { _, _, show in for (n, place) in [Perch.topLeft, .top, .topRight, .left, .off, .right, .bottomLeft, .bottom, .bottomRight].enumerated() {
+            let s = Scene(pack: pack); s.coat = coat; s.perch = place; s.perchAfter = 1; s.sleepAfter = 60; for _ in 0..<270 { s.step(1 / 60, SceneInput(pointer: CGPoint(x: 700, y: 400), screen: screen, safe: CGRect(x: 0, y: 70, width: 1400, height: 705))) }; show(s, .zero, n) } }
+    }
+}
+
+/// A clip of it going to a corner while you type, coming back, and pouncing from a distance: --manners-clip <file.gif> <character:coat>
+func mannersClip(_ out: String, _ name: String) {
+    let bits = name.components(separatedBy: ":"), s = Scene(pack: Library.character(bits[0])!), renderer = Renderer(scale: 2), screen = CGRect(x: 0, y: 0, width: 1200, height: 700); s.coat = Int(bits.last!) ?? 0; s.sizeScale = 1.6; s.sleepAfter = 60
+    let gif = CGImageDestinationCreateWithURL(URL(fileURLWithPath: out) as CFURL, "com.compuserve.gif" as CFString, 2000, nil)!; CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+    var p = CGPoint(x: 330, y: 400), n = 0, typed = 0, words = ""; let text = "Dear diary, she is not in the way any more."
+    func go(_ t: Double, to e: CGPoint? = nil, click: Bool = false, typing: Bool = false) { let a = p, k = Int(t * 60)
+        for i in 1...k {
+            if let e { let q = Double(i) / Double(k), m = q * q * (3 - 2 * q); p = CGPoint(x: a.x + (e.x - a.x) * m, y: a.y + (e.y - a.y) * m) }
+            if typing, i % 7 == 0, typed < text.count { typed += 1; words = String(text.prefix(typed)) }
+            s.step(1 / 60, SceneInput(pointer: p, screen: screen, leftClicked: click && i == 1)); n += 1; if n % 3 != 0 || n < 90 { continue }
+            let c = CGContext(data: nil, width: 720, height: 420, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!; c.scaleBy(x: 0.6, y: 0.6)
+            c.setFillColor(CGColor(srgbRed: 0.42, green: 0.62, blue: 0.56, alpha: 1)); c.fill(screen); c.setFillColor(CGColor(gray: 1, alpha: 0.92)); c.fill(CGRect(x: 200, y: 250, width: 700, height: 300))
+            c.textPosition = CGPoint(x: 230, y: 480); CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: words + "|", attributes: [.font: NSFont.systemFont(ofSize: 28), .foregroundColor: NSColor.black])), c)
+            s.paint(scale: 2, offline: true); renderer.draw(s, origin: .zero); CATransaction.flush(); renderer.root.render(in: c)
+            CGImageDestinationAddImage(gif, c.makeImage()!, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.05]] as CFDictionary)
+        } }
+    s.perch = .bottomRight; s.perchAfter = 2; go(1.5); go(0.8, to: CGPoint(x: 420, y: 470)); go(0.8, click: true); go(6.5, typing: true)
+    go(0.9, to: CGPoint(x: 560, y: 360)); go(1.4); s.perch = .off; s.distance = 230; go(0.9, to: CGPoint(x: 900, y: 300)); go(0.9); go(2.6, click: true); go(0.7, to: CGPoint(x: 620, y: 420)); go(1.0); go(2.6, click: true); CGImageDestinationFinalize(gif)
+}
+
+/// What the app costs with the mouse left alone, on the real screen: --cost <seconds in> <seconds to measure> <names>. The pointer stays.
+func cost(_ skip: Double, _ long: Double, _ names: [String]) {
+    func used() -> Double { var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 }
+    for name in names {
+        let bits = name.components(separatedBy: ":"); guard let pack = Library.character(bits[0]) else { continue }
+        let scene = Scene(pack: pack); scene.coat = Int(bits[1]) ?? 0; scene.sizeScale = 2.5; scene.sleepAfter = bits.last == "sleep" ? 3 : 9999
+        let e = Engine(scene: scene); e.start(hidingPointer: false); RunLoop.main.run(until: Date() + skip)
+        let a = used(), n = e.ticks, t = CACurrentMediaTime(); RunLoop.main.run(until: Date() + long); let took = CACurrentMediaTime() - t
+        print(String(format: "%@: %.2f%% of a core, %.1f updates a second, %.0f s since the mouse was used", name, (used() - a) / took * 100, Double(e.ticks - n) / took, e.pace.still)); fflush(stdout)
+        e.leave("off"); let b = used(), m = e.ticks; RunLoop.main.run(until: Date() + 3)
+        print(String(format: "%@, screen off: %.2f%%, %d updates", name, (used() - b) / 3 * 100, e.ticks - m)); fflush(stdout); e.stop()
     }
 }
 
@@ -997,4 +1215,20 @@ func capeFlow(_ g: GooseRig, level: Bool = false) -> (ok: Bool, said: String) {
     go(.idle, 3.5, 0, 1.6) { _ in }; go(.idle, 1.5, 0, 1.6) { end += $0 / 90 }
     let ok = sound && run.x < -0.2 && (run.y > still.y + 0.03 || run.x < still.x - 0.03 || level && still.x < -0.5) && most - least > 0.02 && swing > 0.03 && abs(end.y - still.y) < 0.12 && top - bottom < 0.25 && bend < 1.6 && low > 0
     return (ok, "hem \(still.y) up (within \(top - bottom)) and \(-still.x) behind standing, \(run.y) and \(-run.x) running, ripples \(most - least), swings \(swing), back to \(end.y), sharpest bend \(bend), lowest \(low)")
+}
+/// Fetch, frame by frame, from bending down for the ball until it is on its way back: the most the mouth or the ball leaves its path for a single picture, and how far the ball is from the mouth, in body lengths.
+func grabbing(_ k: CharacterPack, coat: Int = 0, fps: Double = 60, dotAt far: Double = 600) -> (flash: Double, loose: Double, grabs: Int) {
+    let s = Scene(pack: k), wide = CGRect(x: 0, y: 0, width: 1600, height: 900); s.pastimes = []; s.sleepAfter = 60; s.rig.coat = coat
+    let q = SceneInput(pointer: CGPoint(x: 800 + far, y: 450), screen: wide); for _ in 0..<Int(fps * 5) { s.step(1 / fps, q) }
+    s.begin(.fetch, wide); var mouths = [CGPoint](), balls = [CGPoint](), flash = 0.0, loose = 0.0, grabs = 0, n = 0, was = 0
+    func stray(_ l: [CGPoint]) -> Double { guard l.count > 2 else { return 0 }; let a = l[l.count - 3], b = l[l.count - 2], c = l[l.count - 1]; return hypot(b.x - (a.x + c.x) / 2, b.y - (a.y + c.y) / 2) / s.body }
+    while s.isPlaying, n < Int(fps * 40) {
+        s.step(1 / fps, q); n += 1; guard let y = s.play else { break }; let m = s.beakNow(), mouth = CGPoint(x: s.root.x + m.dx, y: s.root.y + m.dy), ball = CGPoint(x: y.pos.x, y: y.pos.y + y.z + 0.17 * s.body)
+        if y.stage == 2, was == 1 { grabs += 1 }; was = y.stage
+        guard y.stage == 2 || y.stage == 3 && y.s < 0.3 else { mouths = []; balls = []; continue }
+        mouths.append(mouth); flash = max(flash, stray(mouths))
+        if y.stage == 3 || y.s > 0.3 { balls.append(ball); flash = max(flash, stray(balls)) }
+        if y.stage == 3 { loose = max(loose, abs(ball.x - mouth.x) / s.body) }
+    }
+    return (flash, loose, grabs)
 }

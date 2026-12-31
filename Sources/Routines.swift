@@ -225,17 +225,17 @@ extension Scene {
             let e = max(0, min(1, k)), m = e * e * (3 - 2 * e); root = CGPoint(x: a.x + (b.x - a.x) * m, y: a.y + (b.y - a.y) * m); hop = from + (to - from) * m + 4 * 0.42 * e * (1 - e); velocity = .zero; go(.hop)
         }
         switch p.stage {
-        case 0: face(p.spot); if p.s > 0.7 { p.next() }
+        case 0: face(p.spot); if p.s > 0.7 { p.reach = r.stop; if r.act == .eat, rig.necked { p.reach = Double(rig.mealAhead(0.30)) + min(0.45, r.stop * 0.4) }; p.next() }
         case 1:
             // Up to it from its own side, so it is seen in profile
-            let to = CGPoint(x: p.spot.x - p.turn * (at == nil ? r.stop : -(r.seat!.x) + 0.55) * body, y: p.spot.y - 0.02 * body)
+            let to = CGPoint(x: p.spot.x - p.turn * (at == nil ? p.reach : -(r.seat!.x) + 0.55) * body, y: p.spot.y - 0.02 * body)
             if p.kind == .piano, p.s < 5, root.x > p.spot.x - 0.95 * body {      // round the piano, not through it
                 _ = drive(CGPoint(x: p.spot.x - 1.5 * body, y: p.spot.y + (root.y >= p.spot.y ? 1.15 : -1.15) * body * flatten), dt, speed: 250, stop: 0); p.count = 1
             } else if drive(to, dt, speed: 250, stop: 0) || p.s > (p.kind == .piano ? 6 : 3.2) { p.from = root; p.next() }
         case 2:
             if let at { heading = side; leap(p.from, at, p.s / 0.45, 0, r.seat!.z); if p.s >= 0.45 { p.next(); p.count = 0; go(r.act) } } else { heading = side; if p.s > 0.25 { p.next(); p.count = 0; restart(r.act) } }
         case 3:
-            velocity = .zero; heading = side; if at == nil { focus = CGPoint(x: p.spot.x - p.turn * min(0.45, r.stop * 0.4) * body, y: p.spot.y + 0.12 * body) }; if let at { root = at; hop = r.seat!.z }
+            velocity = .zero; heading = side; if at == nil { if r.act == .eat, !licks { meal(p.spot, near: rig.necked ? min(0.45, r.stop * 0.4) : max(0.1, min(0.45, r.stop * 0.4, r.stop - Double(rig.noseAhead) + 0.06)), up: 0.30) } else { focus = CGPoint(x: p.spot.x - p.turn * min(0.45, r.stop * 0.4) * body, y: p.spot.y + 0.12 * body) } }; if let at { root = at; hop = r.seat!.z }
             if [.play, .sit, .eat, .dance, .sleep].contains(r.act), !busy, r.act != action, action == .idle || action == .hop, at != nil || hop == 0 { go(r.act) }
             r.tick(self, &p, dt); facing = cos(heading) > 0 ? 1 : -1
             if p.s > r.lasts { rig.carrying = false; rig.emptyHanded = false; rig.nibble = 0; focus = nil; velocity = .zero; if at == nil { hop = 0 }; p.next(); p.count = 0; p.vel.dx = at == nil ? 0 : 1; p.vel.dy = hop }

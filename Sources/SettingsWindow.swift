@@ -87,6 +87,8 @@ private struct SettingsView: View {
         switch page {
         case .character:
             group("Size") { slider("Size", $settings.size, 0.5...2.5, "\(Int((settings.size * 100).rounded()))%", reset: 1) }
+            slider("Distance from the dot", $settings.distance, 0...400, settings.distance < 1 ? "Close" : "\(Int(settings.distance.rounded())) pt", reset: 0)
+                .help("From further away, she pounces when you click")
             group("Showing", note: "With her hidden you still have the dot.") { Toggle("Show Meepso", isOn: $settings.show) }
             group("What she does") {
                 VStack(alignment: .leading, spacing: 8) { ForEach(Self.habits, id: \.0) { h in
@@ -110,6 +112,25 @@ private struct SettingsView: View {
         case .props: shelf(.props, "One at a time. Each has its own thing to do when you stop moving.")
         case .vehicles: shelf(.vehicles, "She drives after the dot, and shows off when you stop moving.")
         case .idle:
+            group("Get out of the way", note: settings.perch == .off ? "Click a corner or an edge of the little screen, or let her roam. She goes when you leave the mouse alone, to type for example." : settings.perch == .edges ? "She roams in the shaded area, which also shows on your screen while you change it. Make it wider for more room to wander. She comes back when you move the mouse." : settings.perch.roams ? "She walks and runs about, stops for idle activities, and naps where she is at nap time. She comes back when you move the mouse." : "She does her idle activities and sleeps there. She comes back when you move the mouse.") {
+                HStack(alignment: .center, spacing: 24) {
+                    PerchPicker(perch: $settings.perch, edge: edgeShare)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack { Text(settings.perch == .off ? "Stays by the dot" : settings.perch.title).fontWeight(.medium); Spacer(); Button("Stay by the Dot") { settings.perch = .off }.disabled(settings.perch == .off) }
+                        HStack(spacing: 8) { ForEach([Perch.roam, .edges], id: \.self) { p in Toggle(p.title, isOn: Binding(get: { settings.perch == p }, set: { settings.perch = $0 ? p : .off })).toggleStyle(.button) } }
+                        HStack(spacing: 12) {
+                            Text("Go after")
+                            Slider(value: Binding(get: { Double(Settings.waitStop(settings.perchAfter)) }, set: { settings.perchAfter = Settings.waits[Int($0.rounded())] }), in: 0...Double(Settings.waits.count - 1), step: 1) { Text("Go after") }.labelsHidden()
+                            Text(Settings.nap(settings.perchAfter)).monospacedDigit().foregroundColor(.secondary).frame(width: 56, alignment: .trailing)
+                        }.disabled(settings.perch == .off)
+                        if settings.perch == .edges { HStack(spacing: 12) {
+                            Text("Edge width")
+                            Slider(value: $settings.edge, in: 0.05...0.5) { Text("Edge width") }.labelsHidden()
+                            Text(edgeShare >= 0.495 ? "All" : "\(Int((edgeShare * 100).rounded()))%").monospacedDigit().foregroundColor(.secondary).frame(width: 56, alignment: .trailing)
+                        } }
+                    }
+                }
+            }
             group("Napping", note: settings.nap <= Scene.boredAfter(true) ? "At \(Int(settings.nap)) seconds she goes straight to sleep, without doing anything first." : nil) {
                 HStack(spacing: 12) {
                     Text("Fall asleep after")
@@ -195,6 +216,12 @@ private struct SettingsView: View {
     }
     private func grid<C: View>(_ width: CGFloat, @ViewBuilder _ content: () -> C) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: width, maximum: width * 1.5), spacing: 10)], alignment: .leading, spacing: 10, content: content)
+    }
+    /// How wide the edges really are on this screen: never narrower than the character needs.
+    private var edgeShare: Double {
+        let a = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1400, height: 800), short = min(a.width, a.height)
+        guard let pack = settings.loadPack() else { return settings.edge }
+        return min(0.5, max(settings.edge, 2.3 * pack.tall * settings.size / 1.53 / short))
     }
     private func slider(_ title: String, _ v: Binding<Double>, _ range: ClosedRange<Double>, _ text: String, reset: Double) -> some View {
         HStack(spacing: 12) {
@@ -310,6 +337,32 @@ private struct Preview: NSViewRepresentable {
     func updateNSView(_ v: PreviewView, context: Context) { v.update(art) }
 }
 
+/// A little screen with a place to click in each corner and along each edge.
+private struct PerchPicker: View {
+    @Binding var perch: Perch
+    let edge: Double      // how wide the shaded edges are, as a share of the shorter side
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.06))
+            RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.18), lineWidth: 1.5)
+            if perch == .edges {
+                let b = 106 * edge
+                Path(Overlay.ring(CGRect(x: 0, y: 0, width: 170, height: 106), edge < 0.495 ? CGRect(x: b, y: b, width: 170 - 2 * b, height: 106 - 2 * b) : nil)).fill(Color.accentColor.opacity(0.35), style: FillStyle(eoFill: true))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).allowsHitTesting(false).accessibilityHidden(true)
+            }
+            ForEach(Perch.spots, id: \.self) { p in
+                Button { perch = perch == p ? .off : p } label: {
+                    ZStack { Circle().fill(perch == p ? Color.accentColor : Color.primary.opacity(0.16)).frame(width: 16, height: 16); if perch == p { Image(systemName: "pawprint.fill").font(.system(size: 8)).foregroundColor(.white) } }
+                        .frame(width: 44, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(p.title).accessibilityLabel(p.title).accessibilityAddTraits(perch == p ? .isSelected : [])
+                .position(x: 24 + 122 * p.at.x, y: 19 + 68 * (1 - p.at.y))
+            }
+        }
+        .frame(width: 170, height: 106)
+    }
+}
+
 private final class PreviewView: NSView {
     private let settings: Settings, renderer = Renderer(scale: 2), sky = CAGradientLayer()
     private var scene: Scene?, shown = "", timer: Timer?, last = 0.0, clock = 0.0, trail = Contrail.off, stage = -1, fun: [String] = [], worn: [String] = []
@@ -336,7 +389,7 @@ private final class PreviewView: NSView {
         let key = "\(art)"
         if key != shown, let p = settings.loadPack() { shown = key; scene = Scene(pack: p); clock = 0; stage = -1 }
         guard let scene else { return }
-        settings.dress(scene); scene.showCharacter = true; scene.sleepAfter = 1.6
+        settings.dress(scene); scene.showCharacter = true; scene.sleepAfter = settings.perch == .off ? 1.6 : settings.perch.roams ? 60 : 3.2; scene.perchAfter = 1.2; scene.distance = min(settings.distance * 0.3, 110)
         scene.pastimes = []
         // Show a newly chosen pastime, or what a new accessory brings with it, straight away
         let new = settings.pastimes.first { !fun.contains($0) }.flatMap(Pastime.init) ?? settings.accessories.first { !worn.contains($0) }.flatMap { a in Pastime.allCases.first { $0.gear.contains(a) } }

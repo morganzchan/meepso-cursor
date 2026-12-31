@@ -2,7 +2,7 @@
 # Builds "build/Meepso Cursor.app" for Apple silicon and Intel. Needs only Apple's Command Line Tools.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-1.1.0}"; VERSION="${VERSION#v}"
+VERSION="${VERSION:-1.2.0}"; VERSION="${VERSION#v}"
 ARCHS="${ARCHS:-arm64 x86_64}"   # ARCHS=arm64 is quicker while developing
 DONE="build/Meepso Cursor.app"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT

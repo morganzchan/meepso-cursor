@@ -67,6 +67,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for f in Footprints.listed { add(fm, f.title, on: s.footprints == f) { s.footprints = f } }
         for c in Contrail.listed { add(tm, c.title, on: s.contrail == c) { s.contrail = c } }
         for p in Pastime.listed { add(pm, p.title, on: s.pastimes.contains(p.rawValue)) { s.toggle(p) } }
+        let rm = sub(m, "Get Out of the Way"), dm2 = sub(m, "Distance from the Dot")
+        for p in Perch.allCases { add(rm, p == .off ? "Stay by the Dot" : p.title, on: s.perch == p) { s.perch = p }; if p == .off || p == .bottomRight { rm.addItem(.separator()) } }
+        rm.addItem(.separator()); let em = sub(rm, "Edge Width"); for (name, v) in Settings.edges { add(em, name, on: s.edge == v) { s.edge = v; s.perch = .edges } }
+        for (name, v) in Settings.distances { add(dm2, name, on: s.distance == v) { s.distance = v } }
         for (name, v) in Settings.sizes { add(sm, name, on: s.size == v) { s.size = v } }
         m.addItem(.separator())
         add(m, "Quit Meepso Cursor") { NSApp.terminate(nil) }
