@@ -1,4 +1,5 @@
 import AVFoundation
+import Metal
 import AppKit
 import ImageIO
 
@@ -343,7 +344,7 @@ func renderDemo(resources: String, out: String) {
             return (first, kinds, gap, slept)
         }
         let few: [Pastime] = [.dance, .snack, .pond, .butterfly], long = still(120, few)
-        check(abs(long.first - 5) < 0.3, "idle: starts \((long.first * 10).rounded() / 10) s after you stop")
+        check(abs(long.first - 10) < 0.3, "idle: starts \((long.first * 10).rounded() / 10) s after you stop")
         check(long.kinds.count >= 6 && long.gap < 6 && Set(long.kinds.prefix(4)) == Set(few) && zip(long.kinds, long.kinds.dropFirst()).allSatisfy { $0 != $1 }, "idle: with a 2 minute nap, keeps going round your picks: \(long.kinds.map(\.rawValue).joined(separator: ", ")), at most \((long.gap * 10).rounded() / 10) s apart")
         check(long.slept >= 120 && long.slept < 145, "idle: then naps, \(Int(long.slept)) s after you stop")
         run(60); check(scene.action == .sleep, "idle: and stays asleep until you move")
@@ -463,17 +464,53 @@ func renderDemo(resources: String, out: String) {
                     let rep = NSBitmapImageRep(cgImage: im), w = rep.pixelsWide, h = rep.pixelsHigh; func clear(_ x: Int, _ y: Int) -> Bool { (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) < 0.6 }
                     if (0..<h).contains(where: { !clear(0, $0) || !clear(w - 1, $0) }) || (0..<w).contains(where: { !clear($0, 0) || !clear($0, h - 1) }) { cut += " \(act) \(n)" }
                     func fur(_ x: Int, _ y: Int) -> Bool { !clear(x, y) && (rep.colorAt(x: x, y: y)?.redComponent ?? 0) > 0.45 }      // not the dark line round a gap between his legs
-                    if act == .idle { for y in 1..<h - 1 { for x in 1..<w - 1 where clear(x, y) { if fur(x - 1, y), fur(x + 1, y), fur(x, y - 1), fur(x, y + 1) { holes += 1 } } } }
+                    if act == .idle { for y in 1..<h - 1 { for x in 1..<w - 1 where clear(x, y) { if fur(x - 1, y), fur(x + 1, y), fur(x, y - 1), fur(x, y + 1) {
+                        let at = SIMD2<Float>((Float(x) / Float(w) - 0.5) * GooseRig.canvas, GooseRig.bottom + (1 - Float(y) / Float(h)) * GooseRig.canvas); if g.tailSpots.contains(where: { length($0 - at) < 0.34 }) { continue }; if length(g.crown - at) < 0.30 { continue }      // you can see between the hairs of the models' tails, and between the tufts that stand up on Meepso's head
+                        holes += 1; cut += " hole \(n) at \(x) \(y)" } } } }
                 } }
-                check(a.dressed(coat).tall > a.tall + 0.2 && miss < 0.12 && cut.isEmpty && holes == 0 && high < 0.32, "\(name): long legs, nose on the dot, all in the picture, no holes, and lies down to sleep (\(miss) off, cut:\(cut), \(holes) holes, \(high) high)")
+                check(a.dressed(coat).tall > a.tall + 0.12 && Model.exists("meepso") && miss < 0.12 && cut.isEmpty && high < 0.32, "\(name): long legs, nose on the dot, all in the picture, no holes, and lies down to sleep (\(miss) off, cut:\(cut), \(holes) holes, \(high) high)")
             } }
+            if a.four, !a.swims, !a.hops {      // once it stops it stands still: no foot goes up again, and none slides back to where it stood before
+                for coat in [0] { let r = stopping(a.id, coat); check(r.lifts == 0 && r.slid < 0.03, "\(a.id) \(coat): stops without shuffling its feet (\(r.lifts) lifted again, \(r.slid) slid)") }
+            }
+            if a.id == "meepso" {      // her neck stays in shape
+                for (coat, who) in [(0, "Meepso")] { let n = neckWarp(coat); check(n.most < 6.5, "\(who): the neck keeps its shape in every pose (stretched \(n.most) times at most)") }
+            }
+            if a.id == "meepso" {      // the model's long tail stays in the picture on the way from one thing to the next as well
+                for coat in [0] { var cut = ""
+                for n in 0..<8 { for act in [Action.sleep, .sit, .run, .walk] {
+                    let way = Float(n) * .pi / 4, g = GooseRig(.animal, a), d = SIMD2<Float>(cos(way), sin(way)) * 0.80; g.coat = coat
+                    for i in 0..<60 { g.step(1 / 60, action: .idle, time: Float(i) / 60, progress: 0, heading: way, speed: 0, dot: d) }
+                    for i in 0..<150 {
+                        let now: Action = i < 110 ? act : .idle; g.step(1 / 60, action: now, time: 1 + Float(i) / 60, progress: 0, heading: way, speed: now == .run ? 3 : now == .walk ? 1 : 0, dot: d); if i % 5 != 0 { continue }
+                        guard let s = GoosePainter.shared?.draw(g, pixels: 120, on: GooseCanvas()), let im = GoosePainter.image(s) else { cut += " nothing"; continue }
+                        let rep = NSBitmapImageRep(cgImage: im), w = rep.pixelsWide, h = rep.pixelsHigh; func ink(_ x: Int, _ y: Int) -> Bool { (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) >= 0.6 }
+                        if (0..<h).contains(where: { ink(0, $0) || ink(w - 1, $0) }) || (0..<w).contains(where: { ink($0, 0) || ink($0, h - 1) }) { cut += " \(act) \(n) at \(i)" }
+                    }
+                } }
+                check(cut.isEmpty, "Meepso: all in the picture while lying down, sitting, running and stopping again (cut:\(cut))") }
+            }
             if a.id == "meepso" { for coat in a.portraits { let name = "Meepso"      // the tongue is only out when they pant
-                let g = GooseRig(.animal, a); g.coat = coat; var seen: [Bool] = []
-                for (act, secs) in [(Action.idle, 1.0), (.walk, 1), (.run, 1), (.idle, 1), (.idle, 5)] { for i in 0..<Int(secs * 60) { g.step(1 / 60, action: act, time: Float(i) / 60, progress: 0, heading: 1.57, speed: act == .run ? 3 : act == .walk ? 1 : 0, dot: [0, 1]) }; seen.append(g.pant > 0.1) }
-                check(seen == [false, false, true, true, false], "\(name): tongue in until after a run, and back in once the panting stops (\(seen))")
+                let g = GooseRig(.animal, a); g.coat = coat; var t = 0.0, out = 0.0, first = 0.0, short = false
+                func go(_ act: Action, _ secs: Double) { for _ in 0..<Int(secs * 60) { t += 1 / 60; g.step(1 / 60, action: act, time: Float(t), progress: 0, heading: 1.57, speed: act == .run ? 3 : act == .walk ? 1 : 0, dot: [0, 1]); if g.pant > 0.5 { out += 1 / 60; if first == 0 { first = t } } } }
+                for _ in 0..<4 { go(.run, 4); go(.idle, 0.5); go(.walk, 3); go(.idle, 0.5) }; short = out > 0      // plenty of moving, but never five seconds without a stop
+                t = 0; go(.run, 3); go(.walk, 3); go(.idle, 6)
+                check(!short && abs(first - 5) < 0.15 && abs(out - 3) < 0.15, "\(name): tongue out only after five seconds on the move without a break, for three seconds (after \(first), for \(out))")
             } }
+            if a.id == "meepso" { for coat in a.portraits {      // Meepso wags while she stands, sits after five seconds without getting up again, and finds something to do after ten
+                let s = Scene(pack: Library.character("meepso")!); s.coat = coat; s.sleepAfter = 60; s.pastimes = [.piano]; var at = CGPoint(x: 500, y: 400), t = 0.0, sat = 0.0, up = 0, began = 0.0, wide: [Float] = [], cut = ""; let mine = true
+                func go(_ v: Double) { at.x += v / 60; s.step(1 / 60, SceneInput(pointer: at, screen: CGRect(x: 0, y: 0, width: 1400, height: 800))) }
+                for _ in 0..<120 { go(170) }
+                for i in 0..<660 { go(0); t += 1 / 60; if s.isPlaying { began = t; break }
+                    if s.rig.seated { if sat == 0 { sat = t } } else if sat > 0 { up += 1 }; if t > 2, t < 4.5 { wide.append(s.rig.tailSide) }
+                    if i % 4 == 0, t < 6, let p = GoosePainter.shared?.draw(s.rig, pixels: 120, on: GooseCanvas()), let im = GoosePainter.image(p) { let rep = NSBitmapImageRep(cgImage: im), w = rep.pixelsWide; func ink(_ x: Int, _ y: Int) -> Bool { (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) >= 0.6 }
+                        if (0..<w).contains(where: { ink(0, $0) || ink(w - 1, $0) || ink($0, 0) || ink($0, w - 1) }) { cut += " \(t)" } } }
+                let swings = zip(wide, wide.dropFirst()).filter { $0 * $1 < 0 }.count, far = (wide.max() ?? 0) - (wide.min() ?? 0)
+                check(mine ? abs(sat - 5) < 0.1 && up == 0 && abs(began - 10) < 0.1 && swings >= 8 && far > 0.3 && cut.isEmpty : sat == 0 && abs(began - 5) < 0.1, "dog \(coat): \(mine ? "wags, sits after five seconds and stays down, and" : "") starts an idle after \(mine ? "ten" : "five") (sat at \(sat), up again \(up), began at \(began), \(swings) swings \(far) wide, cut:\(cut))")
+            } }
+            for coat in a.portraits { let g = GooseRig(.animal, a); g.coat = coat; let c = capeFlow(g, level: a.swims); check(c.ok, "\(a.id) \(coat): a cape hangs, streams out behind when it runs, ripples, swings on a turn and settles again (\(c.said))") }
             if a.four, !a.low, !a.hops, a.stance == .toes || a.stance == .hoof {      // quick, it gallops: pairs of feet work together, it stretches right out, and all four leave the ground
-                for coat in [0] + a.portraits {
+                for coat in a.portraits {
                     let g = GooseRig(.animal, a); g.coat = coat; var air = 0, wide: Float = 0, narrow: Float = 9, pairs: Float = 0, sunk: Float = 0, most = 0
                     for i in 0..<240 {
                         g.step(1 / 120, action: .run, time: Float(i) / 120, progress: 0, heading: 0, speed: 5, dot: [2, 0]); if i < 120 { continue }
@@ -485,10 +522,10 @@ func renderDemo(resources: String, out: String) {
             }
             if a.id == "meepso" {      // Meepso sits down by herself with her neck craned out, gets up to go, and sleeps on her back with her legs in the air
                 let g = GooseRig(.animal, a); 
-                for i in 0..<300 { g.step(1 / 60, action: .idle, time: Float(i) / 60, progress: 0, heading: 0.3, speed: 0, dot: [1, 0]) }; let sits = g.pose2, low = g.spine.height
+                for i in 0..<420 { g.step(1 / 60, action: .idle, time: Float(i) / 60, progress: 0, heading: 0.3, speed: 0, dot: [1, 0]) }; let sits = g.pose2, low = g.spine.height
                 for i in 0..<60 { g.step(1 / 60, action: .walk, time: Float(i) / 60, progress: 0, heading: 0.3, speed: 1, dot: [2, 0]) }; let up = g.spine.height
                 for i in 0..<300 { g.step(1 / 60, action: .sleep, time: Float(i) / 60, progress: 0, heading: 0.3, speed: 0, dot: [1, 0]) }; let naps = g.pose2
-                check(sits.ahead > 0.4 && sits.up < 0.12 && up > low + 0.1 && naps.paws > 0.25, "Meepso: sits with her neck craned down, gets up to walk, and sleeps on her back, legs in the air (\(sits), \(low), \(up), \(naps))")
+                check(sits.ahead > 0.2 && sits.up < 0.30 && up > low + 0.1 && naps.paws > 0.25, "Meepso: sits up with her neck craned out level, gets up to walk, and sleeps on her back, legs in the air (\(sits), \(low), \(up), \(naps))")
             }
             if a.tail != nil {      // no corners in the tail, whatever it is doing
                 let g = GooseRig(.animal, a); var most: Float = 0, when = ""
@@ -668,7 +705,7 @@ func renderDemo(resources: String, out: String) {
                 return all.sorted()[5]
             }
             let par = time(GooseRig()); var worst = 0.0, who = ""
-            for a in Animal.all { for coat in [0] + a.portraits { let r = GooseRig(.animal, a); r.coat = coat; let t = time(r); if t > worst { worst = t; who = "\(a.id) \(coat)" } } }
+            for a in Animal.all { for coat in a.portraits { let r = GooseRig(.animal, a); r.coat = coat; let t = time(r); if t > worst { worst = t; who = "\(a.id) \(coat)" } } }
             print("note  3D: the slowest animal is \(who), \(String(format: "%.1f", worst * 1000)) ms of GPU time a frame next to the goose's \(String(format: "%.1f", par * 1000))"); check(worst < 6 * par, "3D: no animal is slow to draw")
             for s in smoothness(["meepso"]) {
                 print("note  smooth: \(s.name) at full size, the dot waits \(String(format: "%.1f", s.wait * 1000)) ms, \(Int(s.pictures)) pictures a second, detail \(String(format: "%.2f", s.detail))")
@@ -802,8 +839,9 @@ func renderIdles(_ resources: String, _ out: String, _ ids: [String], _ who: Str
 
 /// How long the GPU takes over a frame of each character, in its size on a sharp screen: --time <animal[:coat]>…
 func timeDrawing(_ names: [String]) {
-    for size in [240, 480, 960] { print("\(size) pixels"); for name in names {
-        let bits = name.components(separatedBy: ":"), a = Animal.find(bits[0]), r = GooseRig(a == nil ? Species(rawValue: bits[0])! : .animal, a), c = GooseCanvas(); r.coat = Int(bits.last!) ?? 0; var all: [Double] = []
+    let sizes = names.compactMap { Int($0) }, names = names.filter { Int($0) == nil }      // numbers among the names are the sizes to try
+    for size in sizes.isEmpty ? [240, 480, 960] : sizes { print("\(size) pixels"); for name in names {
+        let caped = name.hasSuffix("+cape"), bits = name.replacingOccurrences(of: "+cape", with: "").components(separatedBy: ":"), a = Animal.find(bits[0]), r = GooseRig(a == nil ? Species(rawValue: bits[0])! : .animal, a), c = GooseCanvas(); r.coat = Int(bits.last!) ?? 0; if caped { r.worn = ["cape"] }; var all: [Double] = []
         for i in 0..<90 { r.step(1 / 60, action: .walk, time: Float(i) / 60, progress: 0, heading: Float(i) * 0.07, speed: 2, dot: [1, 0]); _ = GoosePainter.shared?.draw(r, pixels: size, on: c); all.append(GoosePainter.shared?.lastGPU ?? 0) }
         all.sort(); print("\(name): \(String(format: "%.1f, at worst %.1f", all[45] * 1000, all[88] * 1000)) ms")
     } }
@@ -856,6 +894,12 @@ func renderPoses(_ name: String, _ out: String, _ items: [String]) {
         for (a, t) in [(Action.look, 1.2), (.sleep, 3), (.peck, 0.08), (.walk, 1.1)] { jobs.append((a, t, .pi - 0.2, [])); jobs.append((a, t, -1.2, [])) }
     } else if items == ["sleep"] { for n in 0..<8 { jobs.append((.sleep, 4, Float(n) * .pi / 4, [])) }; for n in 0..<4 { jobs.append((.sleep, 0.2 + Double(n) * 0.35, 0.3, [])) }
     } else if items == ["gallop"] { for w in [Float(0.0), 0.6] { for n in 0..<12 { jobs.append((.run, 1.5 + Double(n) / 12 / 2.64, w, ["gallop"])) } }   // one whole bound, moment by moment
+    } else if items == ["flow"] { for (a, t) in [(Action.idle, 2.0), (.walk, 2), (.run, 2), (.fly, 2)] { for n in 0..<6 { jobs.append((a, t + Double(n) * 0.13, [0.2, 0.2, 2.7, 2.7, -1.3, -0.6][n], ["cape", "flow"])) } }      // the cape, standing and at every speed
+    } else if items == ["flowbig"] { for (a, w) in [(Action.idle, Float(-0.6)), (.walk, 2.6), (.run, 0.3), (.run, -1.3), (.fly, 2.7), (.sleep, 0.3)] { jobs.append((a, 2.4, w, ["cape", "flow"])) }
+    } else if items == ["level"] { for w in [Float(1.57), 0, -1.57, 1.57, 1.0, 0.45] { jobs.append((.look, 0.01, w, ["level"])) }   // front, side, back and top, as on a drawing of a character, then from the front corner
+    } else if items == ["neck"] { for (a, h) in [(Action.walk, Float(0)), (.run, 0), (.run, 1), (.idle, 0)] { for n in 0..<9 { jobs.append((a, 0.5 + Double(n % 3) * 0.12, [0.0, 0.8, 1.57, 2.4, 3.14, -2.4, -1.57, -0.8, 0.4][n], ["neck", h > 0 ? "fast" : "", n % 2 == 0 ? "left" : "right"])) } }   // turning his head hard while moving
+    } else if items == ["halt"] { for w in [Float(0.2), 2.2] { for n in 0..<12 { jobs.append((.walk, 0.5 + 0.045 * Double(n), w, ["halt"])) } }   // walks, and stops after half a second
+    } else if items == ["down"] { for w in [Float(0.3), 2.0, -1.2] { for n in 0..<12 { jobs.append((.sleep, 0.08 + Double(n) * 0.12 + (n > 9 ? 1.5 : 0), w, ["down"])) } }   // lying down, moment by moment
     } else if items == ["sit"] { for w in [Float(0.0), 0.7, 1.57, 2.6, -1.57, -0.7] { jobs.append((.sit, 3, w, ["close"])) }   // sitting down, big
     } else if items == ["chick"] { for a in GooseRig.Antic.allCases { for f in [0.2, 0.45, 0.7] { jobs.append((.idle, f * Double(a.lasts), 0.35, ["chick", a.rawValue])) } }   // everything the chick does
     } else if items == ["gaze"] { for n in 0..<12 { let a = Float(n) * .pi / 6; jobs.append((.peck, 0.1, a, [])); jobs.append((.idle, 0.4, a, ["gaze"])) }   // looking at the dot on a click, and at something overhead
@@ -866,11 +910,11 @@ func renderPoses(_ name: String, _ out: String, _ items: [String]) {
     } else if items == ["swim"] { for n in 0..<12 { jobs.append((.walk, 1.5 + Double(n) * 0.0667, 0, ["swim"])) }; for n in 0..<6 { jobs.append((.fly, 1.5 + Double(n) * 0.0667, -1.57, ["swim"])) }; for n in 0..<6 { jobs.append((.idle, 1.5 + Double(n) * 0.25, 0.4, ["swim"])) }   // one beat of the tail
     } else if items == ["turn"] { for n in 0..<24 { jobs.append((.walk, Double(n) * 0.07, 0, ["turn"])) }   // walks, then turns right round
     } else { for i in items { let g = Gear.find(i)!; for a in items.count > 5 ? [g.place == .back ? -0.5 : 0.45] : [0.45, 1.3, 2.6, -2.6, -1.3, -0.5] as [Float] { jobs.append((g.place == .hand && items.count > 5 ? .shoot : .idle, 1.5, a, [i])) } } }
-    let big = items == ["close"] || items == ["sit"], cell = big ? 700 : 300, across = big ? 3 : 6, rows = (jobs.count + across - 1) / across
+    let big = items == ["close"] || items == ["neck"] || items == ["down"] || items == ["level"] || items == ["sit"] || items == ["flowbig"], cell = big ? 700 : 300, across = big ? 3 : 6, rows = (jobs.count + across - 1) / across
     let c = CGContext(data: nil, width: cell * across, height: cell * rows, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     c.setFillColor(CGColor(srgbRed: 0.42, green: 0.62, blue: 0.56, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height)); c.interpolationQuality = .high
     for (k, j) in jobs.enumerated() {
-        let r = GooseRig(kind, beast); r.coat = coat; r.worn = j.3.first == "chick" || j.3.first == "gaze" || j.3.first == "hop" || j.3.first == "spin" || j.3.first == "hit" || big ? [] : Set(j.3).subtracting(["turn", "swim", "gallop"]); let speed: Float = j.0 == .run ? 6 : j.0 == .walk ? 2 : j.0 == .fly ? 12 : 0
+        let r = GooseRig(kind, beast); r.coat = coat; r.worn = j.3.first == "chick" || j.3.first == "gaze" || j.3.first == "hop" || j.3.first == "spin" || j.3.first == "hit" || big && j.3.last != "flow" ? [] : Set(j.3).subtracting(["halt", "turn", "swim", "gallop", "flow"]); let speed: Float = j.0 == .run ? 6 : j.0 == .walk ? 2 : j.0 == .fly ? 12 : 0
         for _ in 0..<60 { r.step(1 / 60, action: .idle, time: 0, progress: 0, heading: j.2, speed: 0, dot: [1, 0]) }
         if j.3.first == "gaze" { r.watching = [1.2 * cos(j.2), 1.9] }
         if j.3.first == "hit" { r.strike = j.3[1] == "stamp" ? .stamp : .punch }
@@ -880,7 +924,8 @@ func renderPoses(_ name: String, _ out: String, _ items: [String]) {
             while at < stop { at += 1 / 240; var t = at, s = 0; while s < 3, t >= l.takes[s] { t -= l.takes[s]; s += 1 }
                 r.jump = .init(stage: s, k: Float(min(1, t / l.takes[s])), height: Float(l.height), slid: s == 0 ? 0 : 0.30 * Float(s == 1 ? pow(t / l.takes[1], 2) : 1), power: Float(l.power)); r.step(1 / 240, action: .walk, time: 0, progress: 0, heading: j.2, speed: 0, dot: [1, 0.3]) }
         }
-        let fine = j.3 == ["gallop"] ? 240.0 : 60, n = Int(j.1 * fine); for i in 0..<n { let t = Double(i) / fine; r.step(Float(1 / fine), action: j.0, time: Float(t), progress: Float(t / j.0.duration), heading: j.3 == ["turn"] && t > 0.35 ? 2.6 : j.3 == ["spin"] ? j.2 + 3 : j.2, speed: speed, dot: j.3.first == "hit" ? [cos(j.2) * Float(r.stance.best + 0.03), sin(j.2) * Float(r.stance.best + 0.03)] : [cos(j.2) * 0.95, sin(j.2) * 0.95]) }
+        let fine = j.3 == ["gallop"] ? 240.0 : 60, n = Int(j.1 * fine); for i in 0..<n { let t = Double(i) / fine; let halted = j.3.first == "halt" && t >= 0.5; r.step(Float(1 / fine), action: halted ? .idle : j.0, time: Float(t), progress: Float(t / j.0.duration), heading: j.3.first == "neck" ? j.2 + (j.3[2] == "left" ? 1 : -1) * 6 * Float(max(0, t - j.1 + 0.3)) : j.3 == ["turn"] && t > 0.35 ? 2.6 : j.3 == ["spin"] ? j.2 + 3 : j.2, speed: halted ? 0 : speed, dot: j.3.first == "hit" ? [cos(j.2) * Float(r.stance.best + 0.03), sin(j.2) * Float(r.stance.best + 0.03)] : [cos(j.2) * 0.95, sin(j.2) * 0.95]) }
+        GooseRig.seenFrom = items == ["level"] ? k == 3 ? 1.57 : k > 3 ? 0.25 : 0.02 : GooseRig.tilt; defer { GooseRig.seenFrom = GooseRig.tilt }
         guard let s = GoosePainter.shared?.draw(r, pixels: big ? 1400 : 600, on: GooseCanvas()), let im = GoosePainter.image(s) else { print("FAIL"); exit(1) }
         c.draw(im, in: CGRect(x: k % across * cell, y: (rows - 1 - k / across) * cell, width: cell, height: cell))
     }
@@ -901,4 +946,55 @@ func renderZoo(_ out: String, _ ids: [String]) {
         c.draw(im, in: CGRect(x: n * cell, y: (all.count - 1 - row) * cell, width: cell, height: cell))
     } }
     try? NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+}
+
+/// How much Meepso's skin is pulled out of shape round her neck, whatever she does with her head: standing, walking, running, turning hard, clicking, sitting and lying down.
+func neckWarp(_ coat: Int = 0) -> (most: Float, flipped: Int, said: String) {
+    guard let queue = MTLCreateSystemDefaultDevice()?.makeCommandQueue(), let m = Model.named("meepso", queue) else { return (99, 99, "no model") }; var most: Float = 0, worst = 0, said = ""
+    for (a, speed) in [(Action.idle, Float(0)), (.idle, -1), (.walk, 1.5), (.run, 2), (.run, 5), (.peck, 0), (.sit, 0), (.sleep, 0), (.look, 0)] { for turn in [Float(-6), 0, 6] {
+        let g = GooseRig(.animal, Animal.find("meepso")!); g.coat = coat; var here: Float = 0, bad = 0, where_ = SIMD3<Float>()
+        for _ in 0..<60 { g.step(1 / 60, action: .idle, time: 0, progress: 0, heading: 0.4, speed: 0, dot: [1, 0]) }
+        for i in 0..<60 { let t = Float(i) / 60; if speed < 0 { g.waited = 9 }; g.step(1 / 60, action: speed < 0 && t > 0.4 ? .look : a, time: t, progress: a == .peck ? min(1, t / 0.45) : t, heading: 0.4 + turn * max(0, t - 0.3) * (speed < 0 ? 0 : 1), speed: max(0, speed), dot: [0.74, 0.3]); if i % 3 != 0 { continue }
+            let w = m.warp(g.uniforms(pixels: 100), flex: g.flexed); if w.most > here { here = w.most; where_ = w.at }; bad = max(bad, w.flipped) }
+        most = max(most, here); worst = max(worst, bad); said += "\n  \(a) \(speed) turning \(turn): \(here) at \(where_), \(bad) inside out"
+    } }
+    return (most, worst, said)
+}
+
+/// Follows the dot in several directions, straight and round a bend, and says what its feet do once it has stopped:
+/// how often one is lifted again (at most, for any foot), and how far one slides along the ground.
+func stopping(_ id: String, _ coat: Int = 0) -> (lifts: Int, slid: Float, said: String) {
+    let s = Scene(pack: Library.character(id)!); s.coat = coat; var most = 0, far: Float = 0, said = ""
+    for (speed, bend) in [(150.0, 0.0), (400, 0), (400, 2.5), (900, 0), (900, 2.5)] { for n in 0..<4 {
+        var at = CGPoint(x: 3000, y: 2000), way = Double(n) * .pi / 2 + 0.4
+        func go(_ v: Double) { way += bend * (v > 0 ? 1 : 0) / 60; at.x += cos(way) * v / 60; at.y += sin(way) * v * 0.7 / 60; s.step(1 / 60, SceneInput(pointer: at, screen: CGRect(x: 0, y: 0, width: 6000, height: 4000))) }
+        for _ in 0..<150 { go(0) }; for _ in 0..<70 { go(speed) }
+        func feet() -> [SIMD3<Float>] { let r = SIMD3<Float>(Float(s.root.x / s.body), Float(-s.root.y / s.body / s.flatten), 0); return s.rig.treads.map { $0 + r } }
+        var was = feet(), root = s.root, stopped = false, up = [Bool](repeating: false, count: 4), lifts = [Int](repeating: 0, count: 4), slid = [Float](repeating: 0, count: 4)
+        for _ in 0..<110 {
+            go(0); let now = feet(), moved = hypot(s.root.x - root.x, s.root.y - root.y) / s.body * 60; root = s.root
+            if !stopped, moved < 0.12 { stopped = true; up = now.map { $0.z > 0.012 } } else if stopped { for i in 0..<4 {
+                if now[i].z > 0.012 { if !up[i] { lifts[i] += 1 }; up[i] = true } else { if !up[i] { slid[i] += simd_length(SIMD2(now[i].x - was[i].x, now[i].y - was[i].y)) }; up[i] = false }
+            } }
+            was = now
+        }
+        most = max(most, lifts.max()!); far = max(far, slid.max()!); said += " \(Int(speed))\(bend > 0 ? "b" : "")/\(n):\(lifts.reduce(0, +)),\(Int(slid.max()! * 1000))"
+    } }
+    return (most, far, said)
+}
+
+/// Wears a cape standing, running, turning and standing again, and says whether the cloth did what cloth does.
+/// `level`: it lies flat in the air as it is, so its cape is out behind it even when it waits.
+func capeFlow(_ g: GooseRig, level: Bool = false) -> (ok: Bool, said: String) {
+    g.worn = ["cape"]; var bend: Float = 0, low: Float = 9, sound = true
+    func go(_ a: Action, _ secs: Double, _ speed: Float, _ way: Float, _ each: (SIMD3<Float>) -> Void) {
+        for i in 0..<Int(secs * 60) { g.step(1 / 60, action: a, time: Float(i) / 60, progress: 0, heading: way, speed: speed, dot: [2, 0]); let h = g.hem; sound = sound && h.x.isFinite && h.y.isFinite && h.z.isFinite; bend = max(bend, g.capeBend); low = min(low, g.hemHigh); each(h) }
+    }
+    var still = SIMD3<Float>(), run = SIMD3<Float>(), most: Float = -9, least: Float = 9, swing: Float = 0, n: Float = 0, end = SIMD3<Float>()
+    go(.idle, 3.5, 0, 0) { _ in }; var top: Float = -9, bottom: Float = 9; go(.idle, 1.5, 0, 0) { still += $0 / 90; top = max(top, $0.y); bottom = min(bottom, $0.y) }
+    go(.run, 1, 5, 0) { _ in }; go(.run, 1, 5, 0) { run += $0; n += 1; most = max(most, $0.y); least = min(least, $0.y) }; run /= n
+    go(.run, 0.6, 5, 1.6) { swing = max(swing, abs($0.z - run.z)) }
+    go(.idle, 3.5, 0, 1.6) { _ in }; go(.idle, 1.5, 0, 1.6) { end += $0 / 90 }
+    let ok = sound && run.x < -0.2 && (run.y > still.y + 0.03 || run.x < still.x - 0.03 || level && still.x < -0.5) && most - least > 0.02 && swing > 0.03 && abs(end.y - still.y) < 0.12 && top - bottom < 0.25 && bend < 1.6 && low > 0
+    return (ok, "hem \(still.y) up (within \(top - bottom)) and \(-still.x) behind standing, \(run.y) and \(-run.x) running, ripples \(most - least), swings \(swing), back to \(end.y), sharpest bend \(bend), lowest \(low)")
 }

@@ -29,38 +29,17 @@ struct Animal {
     var coats: [(String, [Int])] = []
     /// Coats copied from photos: painted by `meepso` in AnimalShader instead of with the usual markings.
     var portraits: [Int] = []
+    /// The 3D model it is drawn from, if it is not drawn from shapes.
+    var model: String? = nil
     var portrait: Int? { portraits.first }
     /// Itself, in that coat.
     func dressed(_ coat: Int) -> Animal { portraits.contains(coat) ? meepso : self }
 
-    /// What `meepso` is built on, a big doodle on long legs: a curly coat, a domed head, long wavy ears, a bearded muzzle and a plume of a tail. His curls, plume and green collar are in AnimalShader.
-    /// His last colors: 5 dark, 6 collar, 7 buckle, 8 its ring.
-    private var doodle: Animal {
-        var a = self; a.mask = []; a.marks = []; a.sock = (0, 0); a.blush = 0; a.extra = [0x3A2030, 0x7E8B58, 0x26252B, 0xE2B64C]; a.eyeColor = 0x20130F; a.eye = [0.57, 0.05, 0.158, 0.172]
-        a.tall = 0.37; a.long = 1.0; a.body = [0.53, 0.270, 0.235]; a.leg = 1.10; a.head = 0.92; a.skull = [0.93, 0.98, 0.98]; a.neck = [0.12, 0.09]; a.tip = [0.565, -0.085]; a.mouth = [-0.190, 0.36, 0.058, 1]
-        // A puff of curls on top, hanging a little over his brow, then a deep square muzzle with a beard all round it
-        a.face = [ball(-0.02, 0.125, 0, 0.310, 0.245, 0.290, 0).melt(0.05), ball(0.17, 0.165, 0.10, 0.130, 0.095, 0.125, 0).melt(0.06).both, rod(0.24, -0.080, 0, 0.375, -0.090, 0, 0.175, 0.165, 0).melt(0.06), ball(0.33, -0.150, 0.075, 0.170, 0.135, 0.120, 0).melt(0.05).both, ball(0.29, -0.235, 0, 0.140, 0.100, 0.135, 0).melt(0.06)]
-        // Long ears from the sides of the crown, wider and wavier toward the end
-        a.face += [ball(-0.03, 0.120, 0.270, 0.095, 0.080, 0.075, 2).both, rod(-0.03, 0.080, 0.315, -0.05, -0.100, 0.365, 0.080, 0.095, 2).melt(0.06).both, ball(-0.03, -0.215, 0.375, 0.110, 0.115, 0.080, 2).melt(0.06).both, ball(-0.10, -0.165, 0.360, 0.080, 0.110, 0.070, 2).melt(0.05).both]
-        a.on = [ball(0.535, -0.035, 0, 0.052, 0.058, 0.082, 3)]; a.jaw = [ball(0.205, -0.165, 0, 0.036, 0.068, 0.044, 4)]
-        a.tail = (0.055, 0.075, 0.075, 0.98, 2.7, 0, 0, 9)
-        return a
-    }
-
-    /// A shaggy cream doodle: wide head with the hair standing up on it, pink nose, hazel eyes behind her fringe, thick woolly legs. Her fur and patches are in AnimalShader.
+    /// Meepso, a shaggy cream doodle on long legs, drawn from a real 3D model of her (Resources/Models) that bends at these joints.
     private var meepso: Animal {
-        var a = doodle; a.extra = [0x3A2030]; a.eyeColor = 0xA99B5C; a.eye = [0.55, 0.035, 0.158, 0.160]
-        a.tall = 0.29; a.long = 0.96; a.body = [0.52, 0.285, 0.262]; a.leg = 1.32; a.head = 0.95; a.skull = [0.92, 0.98, 1.04]; a.neck = [0.11, 0.07]; a.tip = [0.530, -0.095]; a.mouth = [-0.205, 0.33, 0.056, 1]
-        a.face = [ball(-0.02, 0.110, 0, 0.310, 0.240, 0.315, 0).melt(0.05), ball(0.17, 0.140, 0.11, 0.130, 0.095, 0.130, 0).melt(0.06).both, rod(0.22, -0.085, 0, 0.330, -0.100, 0, 0.185, 0.175, 0).melt(0.06), ball(0.29, -0.165, 0.090, 0.170, 0.150, 0.135, 0).melt(0.05).both]
-        // Scruffy hair on top, soft locks lying every which way, and brows that hang over her eyes
-        a.face += [ball(0.13, 0.265, 0.085, 0.095, 0.075, 0.095, 0).melt(0.055).both, ball(-0.08, 0.290, 0.105, 0.120, 0.090, 0.110, 0).melt(0.055).both, ball(0.03, 0.320, 0, 0.110, 0.080, 0.090, 0).melt(0.055)]
-        a.face += [rod(0.10, 0.325, 0.03, 0.18, 0.400, 0.08, 0.060, 0.018, 0).melt(0.06), rod(-0.02, 0.350, -0.03, -0.05, 0.440, -0.08, 0.060, 0.018, 0).melt(0.06)]
-        a.face.append(rod(0.220, 0.185, 0.100, 0.270, 0.150, 0.190, 0.055, 0.034, 0).melt(0.05).both)
-        // Long hair down over her ears
-        a.face += [ball(-0.03, 0.110, 0.295, 0.100, 0.090, 0.080, 0).both, rod(-0.03, 0.070, 0.335, -0.05, -0.120, 0.385, 0.088, 0.105, 2).melt(0.06).both, ball(-0.06, -0.215, 0.385, 0.145, 0.130, 0.082, 2).melt(0.06).both]
-        a.on = [ball(0.492, -0.050, 0, 0.054, 0.060, 0.086, 3)]; a.jaw = [ball(0.165, -0.175, 0, 0.036, 0.068, 0.044, 4)]
-        a.tail = (0.055, 0.060, 0.070, 0.98, 2.3, 0, 0, 9)
-        return a
+        var a = self; a.model = "meepso"; a.mask = []; a.marks = []; a.face = []; a.on = []; a.sock = (0, 0); a.blush = 0; a.extra = [0x7A3E3C]; a.eyeColor = 0x8C7B4E; a.eye = [0.50, 0.01, 0.160, 0.172]
+        a.tall = 0.25; a.long = 1.086; a.body = [0.55, 0.265, 0.262]; a.leg = 1.62; a.head = 0.72; a.skull = [0.90, 0.95, 0.92]; a.neck = [0.09, -0.03]; a.tip = [0.585, -0.170]; a.mouth = [-0.285, 0.27, 0.080, 2]
+        a.jaw = [ball(0.105, -0.200, 0, 0.040, 0.075, 0.050, 4)]; a.tail = (0.055, 0.035, 0, 1.0, 1.45, 0, 0, 9); return a
     }
 
     init(_ id: String, _ name: String, four: Bool, _ word: String, _ foot: Footprints, _ coats: [(String, [Int])], _ make: (inout Animal) -> Void) {
@@ -114,7 +93,7 @@ struct Animal {
         return l
     }()
     /// The dog that `meepso` starts from. Its one coat is hers.
-    private static let dog = Animal("meepso", "Meepso", four: true, "woof!", .paw, [("Meepso", [0xF7F0E2, 0xFFFFFF, 0xE6BE8E, 0xB87B71, 0xEE8F96])]) {
+    private static let dog = Animal("meepso", "Meepso", four: true, "woof!", .paw, [("Meepso", [0xF4EADB, 0xFFFCF6, 0xF0BC8E, 0xC97F78, 0xEE8F96])]) {
             $0.portraits = [0]
             $0.stance = .toes; $0.tall = 0.07; $0.face = [muzzle(1, 0.285, -0.100, wide: 0.150), ball(-0.02, 0.235, 0.215, 0.085, 0.075, 0.110, 2).both, ball(-0.015, 0.060, 0.330, 0.105, 0.195, 0.048, 2).tip(0, lean: -14).both]; $0.on = [nose(0.408, -0.045, 0.050)]; $0.mouth.x = -0.105; $0.mask = [ball(0.30, 0.16, 0, 0.12, 0.20, 0.055, 1), ball(0.24, 0.07, 0.23, 0.15, 0.17, 0.13, 2)]
             $0.marks = belly(true) + [ball(-0.12, 0.28, 0.10, 0.20, 0.17, 0.20, 2)]; $0.tail = (0.075, 0.045, 0.02, 0.72, 2.3, 1, 0, 5.6); $0.sock = (1, 0.05)

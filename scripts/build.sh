@@ -2,7 +2,7 @@
 # Builds "build/Meepso Cursor.app" for Apple silicon and Intel. Needs only Apple's Command Line Tools.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-1.0.0}"; VERSION="${VERSION#v}"
+VERSION="${VERSION:-1.1.0}"; VERSION="${VERSION#v}"
 ARCHS="${ARCHS:-arm64 x86_64}"   # ARCHS=arm64 is quicker while developing
 DONE="build/Meepso Cursor.app"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -26,6 +26,7 @@ done
 for p in "${pids[@]}"; do wait "$p"; done
 lipo -create $(for a in $ARCHS; do echo "$TMP/$a"; done) -output "$APP/Contents/MacOS/MeepsoCursor"
 
+cp -R Resources/Models "$APP/Contents/Resources/"
 mkdir "$TMP/icon.iconset"
 for s in 16 32 128 256 512; do
   sips -z $s $s Resources/icon.png --out "$TMP/icon.iconset/icon_${s}x${s}.png" >/dev/null

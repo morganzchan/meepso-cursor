@@ -98,7 +98,8 @@ final class Scene {
     var leaving: [Prop] = [], leavingAge = 0.0
     private var nextPlay = 0.0, restUntil = 0.0, lastPlay: Pastime?, upNext: [Pastime] = []
     /// Seconds of stillness before it finds something to do.
-    static let boredAfter = 5.0
+    /// Meepso wags, then sits down first, so she takes longer to get up to something.
+    static func boredAfter(_ settles: Bool) -> Double { settles ? 10 : 5 }
     var fading: Double { max(0, 1 - leavingAge / 0.25) }
 
     init(pack: CharacterPack) { self.pack = pack; rig = GooseRig(pack.species, pack.animal) }
@@ -200,7 +201,7 @@ final class Scene {
 
         // The moment you do something, playtime is over
         if play != nil, pointerTravel > 3 || i.leftClicked || i.rightClicked || i.scrolled || i.leftDown { endPlay() }
-        if idleTime == 0 { nextPlay = Scene.boredAfter; restUntil = 0 }
+        if idleTime == 0 { nextPlay = Scene.boredAfter(rig.settles); restUntil = 0 }
         var mayPlay: Bool { play == nil && !pastimes.isEmpty && idleTime >= nextPlay && idleTime < sleepAfter }   // one thing after another until it is time for a nap
 
         // Input reactions
@@ -241,7 +242,7 @@ final class Scene {
                 let next = upNext.removeLast(); lastPlay = next; begin(next, i.screen)
             } else if idleTime > sleepAfter, idleTime > restUntil {
                 go(.sleep)
-            } else if idleTime > nextLook {
+            } else if idleTime > nextLook, pastimes.isEmpty || idleTime + Action.look.duration <= nextPlay {      // no look round that would hold up the next thing to do
                 nextLook = idleTime + 3.5; restart(.look)
             } else { go(.idle) }
             if idleTime == 0 { nextLook = 2.5 }
@@ -251,6 +252,7 @@ final class Scene {
         do {
             rig.hop = Float(hop); rig.mayRide = riding; rig.soar = play?.kind == .drive ? 1 : 0
             if let p = play, p.kind == .weights, p.stage == 3, p.s < Press.up { let b = Press(p.s); rig.bar = [Float(b.along), Float(b.high)]; rig.strain = Float(b.strain) } else { rig.bar = nil; rig.strain = 0 }
+            rig.waited = play == nil ? Float(idleTime) : 0
             rig.watching = play == nil ? nil : interest.map { [Float(($0.x - root.x) / unit), Float(($0.y - root.y) / unit)] }
             let t = onGround(root, aim)
             rig.jump = leap.map { l in .init(stage: l.stage, k: Float(l.t / l.takes[l.stage]), height: Float(l.height), slid: Float(l.slid), power: Float(l.power)) }

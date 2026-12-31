@@ -110,14 +110,14 @@ private struct SettingsView: View {
         case .props: shelf(.props, "One at a time. Each has its own thing to do when you stop moving.")
         case .vehicles: shelf(.vehicles, "She drives after the dot, and shows off when you stop moving.")
         case .idle:
-            group("Napping", note: settings.nap <= Scene.boredAfter ? "At 5 seconds she goes straight to sleep, without doing anything first." : nil) {
+            group("Napping", note: settings.nap <= Scene.boredAfter(true) ? "At \(Int(settings.nap)) seconds she goes straight to sleep, without doing anything first." : nil) {
                 HStack(spacing: 12) {
                     Text("Fall asleep after")
                     Slider(value: Binding(get: { Double(Settings.napStop(settings.nap)) }, set: { settings.nap = Settings.naps[Int($0.rounded())] }), in: 0...Double(Settings.naps.count - 1), step: 1) { Text("Fall asleep after") }.labelsHidden()
                     Text(Settings.nap(settings.nap)).monospacedDigit().foregroundColor(.secondary).frame(width: 56, alignment: .trailing)
                 }
             }
-            group("When you're still", note: "After 5 seconds she goes through these in a random order until nap time, and stops as soon as you move.") {
+            group("When you're still", note: "She wags, sits down after 5 seconds, and after 10 goes through these in a random order until nap time, and stops as soon as you move.") {
                 HStack {
                     Text("\(Pastime.everyday.filter { settings.pastimes.contains($0.rawValue) }.count) of \(Pastime.everyday.count) on").foregroundColor(.secondary)
                     Spacer()
@@ -152,7 +152,7 @@ private struct SettingsView: View {
             }
         }
     }
-    private static let habits = [("Move slowly", "She walks after the dot"), ("Move fast", "She gallops"), ("Click", "She bows down and boops the dot"), ("Drag", "She takes the dot in her mouth and tugs"), ("Right-click", "Woof!"), ("Shake the pointer", "She gets dizzy"), ("Stop", "She sits down, then plays or naps on her back")]
+    private static let habits = [("Move slowly", "She walks after the dot"), ("Move fast", "She gallops"), ("Click", "She bows down and boops the dot"), ("Drag", "She takes the dot in her mouth and tugs"), ("Right-click", "Woof!"), ("Shake the pointer", "She gets dizzy"), ("Stop", "She wags, sits down, then plays or naps on her back")]
 
     /// Skins for whatever is on.
     private func skins(_ s: Gear.Shelf) -> some View {

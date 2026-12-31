@@ -4,18 +4,18 @@ A white dot replaces your Mac's pointer, and Meepso follows it around.
 
 ![Meepso walking, running, playing and sleeping](docs/meepso.gif)
 
-Meepso is a real dog: a shaggy cream doodle with apricot patches down her back, a pink nose and hazel eyes behind her fringe. Here she is a live 3D model. Your screen is the ground, seen from above, and she chases the dot across it, always from behind.
+Meepso is a real dog: a shaggy cream doodle with apricot patches down her back, a pink nose and hazel eyes behind her fringe. Here she is a live 3D model, made from pictures of her. Your screen is the ground, seen from above, and she chases the dot across it, always from behind.
 
 ![Meepso from six sides](docs/meepso.png)
 
 | You | Meepso |
 |---|---|
-| Move slowly / quickly | Walks / gallops |
+| Move slowly / quickly | Walks / gallops, with her tongue out after 5 seconds without a stop |
 | Click | Bows down and boops the dot |
 | Drag | Takes the dot in her mouth and tugs |
 | Right-click | Says "woof!" |
 | Shake the pointer | Gets dizzy |
-| Stop | Sits down with her neck craned out. After 5 seconds she goes through your chosen idle activities in a random order, then sleeps on her back with her legs in the air at nap time (5 seconds to 30 minutes) |
+| Stop | Stands and wags her tail. After 5 seconds she sits down, and after 10 she goes through your chosen idle activities in a random order, then sleeps on her back with her legs in the air at nap time (5 seconds to 30 minutes) |
 | Move again | Wakes with a start |
 
 ## Install
@@ -80,5 +80,5 @@ Under **More**, click **Open Art Folder**. In `Accessories`, make a folder with 
 - Hiding the real pointer relies on an undocumented macOS feature, so a future macOS update could break it. You would then see both pointers.
 - If she is ever in the way, choose **Pause** in the menu. Quitting always brings the normal pointer back.
 - `scripts/check.sh` runs every behaviour offline and saves pictures to `build/demo`.
-- Meepso is described in `Sources/Animals.swift` and drawn by `Sources/AnimalShader.swift`; her joints and movement are in `Sources/GooseRig.swift`. The code grew out of an app about a goose, so some files still carry its name.
-- To publish a new version, push a tag such as `v1.0.1`. GitHub builds the app and attaches the zip.
+- Meepso's 3D model is in `Resources/Models` and is bent by `Sources/Model.swift`; her joints and movement are in `Sources/GooseRig.swift`. The code grew out of an app about a goose, so some files still carry its name.
+- To publish a new version, push a tag such as `v1.1.1`. GitHub builds the app and attaches the zip.

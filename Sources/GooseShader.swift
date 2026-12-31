@@ -9,9 +9,10 @@ vertex V vs(uint i [[vertex_id]]) {
     V o; o.pos = float4(p * 2 - 1, 0, 1); o.uv = p; return o;
 }
 typedef constant float4* U;
-#if defined(ANIMAL) && KIND == 9      // white fur with soft shade in it: only real edges need smoothing
+#define APART __attribute__((noinline))      // one copy of all this in the program: the doodles draw twice as fast, the others a little faster
+#if defined(ANIMAL) && (KIND == 8 || KIND == 9)      // fur with soft shade in it: only real edges need smoothing
 #define SMOOTH 0.24
-#elif defined(ANIMAL) && (KIND == 3 || KIND == 8)
+#elif defined(ANIMAL) && KIND == 3
 #define SMOOTH 0.11
 #else
 #define SMOOTH 0.035
@@ -33,13 +34,13 @@ static float2 rot(float2 p, float a) { float c = cos(a), s = sin(a); return floa
 constant float3 HR = float3(0.345,0.318,0.315);
 #endif
 #if defined(ANIMAL) || defined(BARE)
-constant float FOOT = 1.25, BACK = 0.0, CAPE = 0.0; constant float2 SHADOW = float2(0.70,0.50);
+constant float FOOT = 1.25, BACK = 0.0; constant float2 SHADOW = float2(0.70,0.50);
 #elif defined(EEPY)
-constant float FOOT = 1.50, BACK = 0.15, CAPE = 0.08; constant float2 SHADOW = float2(0.86,0.50);
+constant float FOOT = 1.50, BACK = 0.15; constant float2 SHADOW = float2(0.86,0.50);
 #elif defined(FROG)
-constant float FOOT = 1.25, BACK = 0.0, CAPE = 0.0; constant float2 SHADOW = float2(0.62,0.74);
+constant float FOOT = 1.25, BACK = 0.0; constant float2 SHADOW = float2(0.62,0.74);
 #else
-constant float FOOT = 1.0, BACK = 0.0, CAPE = 0.0; constant float2 SHADOW = float2(0.62,0.44);
+constant float FOOT = 1.0, BACK = 0.0; constant float2 SHADOW = float2(0.62,0.44);
 #endif
 
 #if defined(ANIMAL) || defined(BARE)
@@ -396,8 +397,44 @@ static float2 bootsOn(U u, float3 p, float2 r) {
     }
     return r;
 }
+#if CAPED
+// A cape: cloth hanging from a ring round the neck. 200-206: the line down the middle of it, w is how round it lies across; 207: its length, half its width at the neck and at the hem, how deep the folds are;
+// 208: the middle of the body it lies on, 209: that body's size, w is where the ripples are; 210: a ball round it all; 211: the ring, and how big it is; 212: the way the ring faces
+static float2 cape(U u, float3 p, thread float& skin) {
+    float far = length(p-u[210].xyz)-u[210].w; if (far > 0.12) return float2(far,1);
+    float best = 1e9, s = 0; float3 c = 0, t = 0;
+    for (int j=1;j<6;j++) {      // smooth pieces of curve from the middle of one stretch to the middle of the next
+        float3 A = j == 1 ? u[200].xyz : 0.5*(u[199+j].xyz+u[200+j].xyz), B = u[200+j].xyz, C = j == 5 ? u[206].xyz : 0.5*(u[200+j].xyz+u[201+j].xyz), d = C-A;
+        if (length(p-B)-u[207].x/6-0.01 > sqrt(best)) continue;      // too far to be the nearest
+        float k = saturate(dot(p-A,d)/max(dot(d,d),1e-5)); float3 at, v;
+        for (int i=0;i<3;i++) { at = mix(mix(A,B,k),mix(B,C,k),k); v = 2*mix(B-A,C-B,k); if (i < 2) k = saturate(k+dot(p-at,v)/max(dot(v,v),1e-5)); }
+        float e = dot(p-at,p-at); if (e < best) { best = e; s = (j-1+k)/5; c = at; t = v; }
+    }
+    t = normalize(t); float3 z = normalize(u[6].xyz-t*dot(u[6].xyz,t)), n = cross(t,z), q = p-c;
+    float R = mix(mix(u[200].w,u[203].w,saturate(s*2)),u[206].w,saturate(s*2-1)), v = dot(q,z), h = dot(q,n)+R, a = atan2(v,h), across = a*R, along = dot(q,t);
+    float wide = mix(u[207].y,u[207].z,smoothstep(0.0,0.75,s)), deep = u[207].w*smoothstep(0.05,0.9,s);
+    float fold = deep*(sin(across*15+0.6)+0.4*sin(across*8-s*3+u[209].w*0.6))+deep*0.7*sin(s*7+a*1.2-u[209].w);
+    float3 b = p-u[208].xyz; b = float3(dot(b,u[4].xyz),dot(b,u[5].xyz),dot(b,u[6].xyz));
+    float sheet = smin(length(float2(v,h))-R, ell(b,u[209].xyz), 0.07)-fold-deep*0.8, rim = max(abs(across)-wide, s > 0.5 ? along+(s-1)*u[207].x : -along-s*u[207].x);      // where the body would come through, it lies on the body
+#ifdef ANIMAL
+    const float ends = TAILED ? 0.86 : 1.00, high = CHILI ? 0.30 : 0.035, top = FOUR || SWIMS ? 0.50 : 0.05;      // a tail may come out over it
+#elif defined(FROG)
+    const float ends = 1.00, high = 0.02, top = 0.02;      // his head hangs right over it
+#else
+    const float ends = 1.00, high = 0.035, top = 0.50;
+#endif
+    float cut = max(max(rim+0.012,min((s-ends)*u[207].x,0.13-abs(across))), max(max(-sheet-0.020,sheet-mix(high,top,smoothstep(0.22,0.50,s))),(0.02-s)*u[207].x));      // tufts and tail tips stay under it
+#ifdef ANIMAL
+    if (CHILI) { float3 w = plume(u,p); if (w.y > 0.6) cut = max(cut, 0.085-w.x); }      // their big tails stand up through it
+#endif
+    skin = max(skin, -cut);
+    float2 r = float2(max(abs(sheet)-0.013, rim)*0.68, max(abs(across)-wide, s > 0.5 ? along+(s-1)*u[207].x : -1.0) > -0.040 ? 9 : 1);
+    q = p-u[211].xyz; float y = dot(q,u[212].xyz); add(r, length(float2(length(q-u[212].xyz*y)-u[211].w,y))-0.038, 9);
+    return r;
+}
+#endif
 // `skin` is the distance to the feathers
-static float2 extras(U u, float3 p, float skin) {
+static float2 extras(U u, float3 p, thread float& skin) {
     float2 r = float2(9,0); float3 h = loc(u,8,p); int k = int(u[34].x+0.5);
 #ifdef FROG
     // Hats sit across the tops of both eyes, and glasses are as big as the eyes are
@@ -427,7 +464,8 @@ static float2 extras(U u, float3 p, float skin) {
     if (u[34].y > 0.5) { float s = abs(ell(h,float3(0.345,0.318,0.315)))-0.022; float3 e = float3(h.xy,abs(h.z))-float3(0.215,0.010,0.245);
 #ifdef ANIMAL
         if (PUNKIN) e = float3(h.xy,abs(h.z))-float3(0.290,0.010,0.158);      // Punkin's eyes are closer together
-        else if (DAISY || CHILI) e = float3(h.xy,abs(h.z))-float3(0.285,0.018,0.190);
+        else if (DAISY) e = float3(h.xy,abs(h.z))-float3(0.285,0.018,0.190);
+        else if (CHILI) e = float3(h.xy,abs(h.z))-float3(0.232,0.036,0.170);
         else if (REXIE) e = float3(h.xy,abs(h.z))-float3(0.245,0.010,0.212);
 #endif
         float d = max((length(e/float3(1,0.86,1))-0.135)*0.86, s); float az = atan2(abs(h.z),h.x);
@@ -437,30 +475,36 @@ static float2 extras(U u, float3 p, float skin) {
 #ifdef ANIMAL
     if (fruit) { NG = u[13].w; BX = u[14].w; } else if (DAISY) NG = u[13].w; else if (REXIE) NG = 1.15;      // round all of Daisy; Rexie's hoodie is thick round the neck
 #endif
-    k = int(u[34].z+0.5); float2 r0 = r; if (NG != 1) r = float2(9,0);
-    if (k > 0) { float3 a = normalize(u[15].xyz-u[13].xyz), q = (p-mix(u[14].xyz,u[15].xyz,0.12))/NG; float y = dot(q,a); float2 t = float2(length(q-a*y)-NECK, y);
+    k = int(u[34].z+0.5); float2 r0 = r;
+#ifdef MESH
+    NG = 0.86;
+#endif
+    if (NG != 1) r = float2(9,0);
+    if (k > 0) { float3 a = normalize(u[15].xyz-u[13].xyz), q = p-mix(u[14].xyz,u[15].xyz,0.12);
+#ifdef MESH
+        a = normalize(a+u[5].xyz*0.8); q = p-mix(u[13].xyz,u[15].xyz,0.30); NG = 0.86;      // where his collar is
+#endif
+        q /= NG; float y = dot(q,a); float2 t = float2(length(q-a*y)-NECK, y);
         if (k == 1) { float d = length(t)-0.062; d = smin(d, cap(float3(q.xy,abs(q.z)),float3(0.06,-0.03,0.20),float3(0.0,SCARF,0.32),0.05,0.062), 0.03); wear(r, float2(d,1), 2); }
         else { wear(r, float2(length(t)-0.026,2), 2); float3 b = float3(q.x-NECK-0.05,q.y+0.005,abs(q.z)); float2 dots = fract(float2(b.z,b.y)*15)-0.5; wear(r, float2(rbox(b-float3(0,0,0.088),float3(0.030,0.022+0.52*b.z,0.082),0.020)*0.72, length(dots)<0.22 ? 23 : 1), 2); wear(r, float2(rbox(b,float3(0.042,0.040,0.034),0.022),1), 2); } }
     if (NG != 1) { r.x *= NG; if (r0.x < r.x) r = r0; }
     k = int(u[34].w+0.5);
-    if (k > 0) { float3 b = loc(u,4,p); b.y /= u[12].w; b.x -= BACK; if (k != 2) b.x += BX; float under = skin;
+#if CAPED
+    if (k == 2) { float2 c = cape(u,p,skin); wear(r, c, 3); }
+#endif
+    if (k > 0 && k != 2) { float3 b = loc(u,4,p); b.y /= u[12].w; b.x -= BACK; b.x += BX;
 #ifdef ANIMAL
-        if (DAISY) { b.y -= (k == 2 ? 0.05 : 0.135)*u[182].w/1.35; under = loaf(u,p)-0.01; }
-        if (CHILI && k == 2) under = smin(chiliTrunk(u,p), min(cap(p,u[81].xyz,u[196].xyz,u[81].w,u[196].w), cap(p,u[82].xyz,u[198].xyz,u[82].w,u[198].w)), 0.06);      // the cape lies on their back and over their haunches, and the tail comes out from under it
-        float reach = CHILI ? 0.17 : 0.0, above = CHILI ? 0.10 : 0.0;      // up to the neck on the two doodles
-#else
-        const float reach = 0, above = 0;
+        if (DAISY) b.y -= 0.135*u[182].w/1.35;
 #endif
 #ifdef FROG
         // It sits upright, so things on its back hang behind it, under the overhang of the head
-        if (k == 2) { float rr = length(b.xz), y = b.y, fold = 0.012*sin(atan2(b.z,b.x)*14); float d = abs(rr-0.30-1.05*max(0.0,0.10-y)-fold)-0.013; d = max(d*0.62, max(b.x+0.03, max(y-0.05,-0.200-y))); wear(r, float2(d, y<-0.155 ? 9 : 1), 3); wear(r, float2(length(float2(rr-0.310,y-0.045))-0.036,9), 3); return bootsOn(u,p,r); }
         b.xy = k == 1 ? float2(b.y-0.17,-b.x-0.01) : b.xy;
         if (k == 3) b = (h-float3(-0.33,-0.02,0))/1.55+float3(-0.18,0.27,0);      // wings, big enough to carry the head they are on
 #endif
+#ifdef MESH
+        b.xy += float2(-0.10,0.085);      // his back is a little lower
+#endif
         if (k == 1) { float3 q = b-float3(-0.20,0.36,0); q.xy = rot(q.xy,-0.15); float3 e = abs(q)-float3(0.10,0.12,0.13); wear(r, float2(length(max(e,0.0))+min(max(e.x,max(e.y,e.z)),0.0)-0.045, abs(q.x)<0.075&&q.y<0.03&&q.y>-0.09 ? 4 : 5), 3); }
-        else if (k == 2) {   // cape: a sheet lying over the back
-            float fold = 0.014*sin(b.z*24)*smoothstep(0.0,-0.4,b.x); float d = abs(under-0.075-0.05*smoothstep(-0.15,-0.6,b.x)-fold)-0.012; d = max(d, max(b.x-0.05-reach+CAPE, max(b.y-0.34-above-2*CAPE-0.6*smoothstep(-0.30,-0.65,b.x), max(-0.13-b.y+0.03*sin(b.x*22), -1.10-b.x)))); wear(r, float2(d*0.75, -0.13-b.y+0.03*sin(b.x*22)>-0.045 ? 9 : 1), 3);
-            float3 a = normalize(u[15].xyz-u[13].xyz), q = p-mix(u[13].xyz,u[14].xyz,0.80); float y = dot(q,a); wear(r, float2(length(float2(length(q-a*y)-(NG != 1 ? NECK*NG : 0.200),y))-0.040,9), 3); }
         else { float3 q = float3(b.xy,abs(b.z))-float3(-0.18,0.27,0.10); float flap = 0.72+0.10*sin(u[35].w*3.2); float2 o = float2(0.74*q.z-0.67*q.x, 0.74*q.x+0.67*q.z); float2 e = rot(float2(o.x,q.y),flap); float t = o.y;   // angel wings, up and out
             float d = ell(float3(e.x-0.20,e.y-0.02,t),float3(0.235,0.115,0.040)); d = smin(d, ell(float3(e.x-0.36,e.y+0.015,t),float3(0.180,0.062,0.032)),0.02); d = smin(d, ell(float3(e.x-0.27,e.y+0.105,t),float3(0.165,0.060,0.032)),0.02); d = smin(d, ell(float3(e.x-0.17,e.y+0.175,t),float3(0.120,0.052,0.030)),0.02); wear(r, float2(d*WINGS, e.y<-0.035-0.12*e.x ? 14 : 23), 3); } }
     return bootsOn(u,p,r);
@@ -555,21 +599,40 @@ static float4 shade(U u, float3 p, float3 rz) {
 #ifdef FROG
 constant float OUTSIDE = 0.0215;
 #else
+#if defined(ANIMAL) && (KIND == 8 || KIND == 9)
+constant float OUTSIDE = 0.0105;      // fur has a finer, softer edge
+#else
 constant float OUTSIDE = 0.0165;
+#endif
 #endif
 // Under the water line only a hint shows through
 static float4 wet(U u, float4 c, float3 p) { float w = u[35].z; return w < 0.02 ? c : c*mix(1.0, 0.16, w*(1-smoothstep(0.125,0.155,p.y))); }
 // `start` is how far in it is safe to begin, and afterwards how far in something first comes near
-static float4 ray(U u, float2 s, thread float& low, thread float& start) {
+#ifdef ANIMAL
+// The line round the doodles is a dark shade of their own coat, and as dark as any round their things
+static float3 edge(U u, float3 p, float d) { Parts a = parts(u,p); return a.x < a.f ? float3(0.17,0.10,0.11) : (MEEPSO ? dye(u,2)*float3(0.56,0.56,0.62) : dye(u,2)*0.42); }
+#endif
+#ifdef MESH
+#define BEHIND float4 there, float away,
+#define THERE there
+#else
+#define BEHIND
+#define THERE float4(0)
+#endif
+static float4 ray(U u, float2 s, BEHIND thread float& low, thread float& start) {
     float3 rz = u[2].xyz, p0 = u[0].xyz*s.x + u[1].xyz*s.y + rz*2.4, p = p0; float3 pl = p0; float t = start, prev = 9; bool clear = true; bool line = false; const float OUT = OUTSIDE;
     for (int i=0;i<72;i++) {
         p = p0-rz*t; float d = map(u,p); if (clear) { if (d < 0.10) clear = false; start = t; }
         // A near miss is an edge: dark against the desktop, softer in front of the goose itself
         if (d < 0.0012) { if (!line) return wet(u,shade(u,p,rz),p); Parts a = parts(u,p);
+            if (CAPED && a.x < 0.002 && int(a.xc)/32 == 3) { Parts b = parts(u,pl); if (b.x <= all(b)+1e-4 && int(b.xc)/32 == 3) return wet(u,shade(u,p,rz),p); }      // the folds of a cape are shaded, not outlined
 #ifdef ANIMAL
             if ((DAISY || CHILI) && a.f < 0.002 && length(pl-p) < 0.16) { Parts b = parts(u,pl); if (b.f <= all(b)+1e-4) return wet(u,shade(u,p,rz),p); }      // nor between Daisy's own tufts, or Chili's curls
             if (STRAWBERRY && a.f < 0.002) { Parts b = parts(u,pl); if (b.f <= all(b)+1e-4) return wet(u,shade(u,p,rz),p); }      // Strawberry Cat shades his own folds
             if (earHole(u,p) < 0.006 && a.f < 0.002) return wet(u,shade(u,p,rz),p);      // no lines in the hollow of Punkin's ears
+#endif
+#if defined(ANIMAL) && !defined(MESH)
+            if (CHILI) return wet(u,float4(edge(u,pl,d),1),pl);
 #endif
             return wet(u,float4(a.f<0.002||a.w<0.002 ? SOFT : PLUM,1),pl); }
         if (prev < OUT && d > prev && !line) { line = true; pl = p;
@@ -579,10 +642,20 @@ static float4 ray(U u, float2 s, thread float& low, thread float& start) {
         }
         low = min(low,d);
         prev = d; t += max(d*0.9,0.004); if (t > 4.8) break;
+#ifdef MESH
+        if (t > away) break;
+#endif
     }
-    return line ? wet(u,float4(PLUM,1),pl) : float4(0);
+#if defined(ANIMAL) && !defined(MESH)
+    if (CHILI && line) return wet(u,float4(edge(u,pl,0),1),pl);
+#endif
+    return line ? wet(u,float4(PLUM,1),pl) : THERE;
 }
+#ifdef MESH
+fragment float4 fs(V in [[stage_in]], U u [[buffer(0)]], texture2d<float> model [[texture(0)]], texture2d<float> far [[texture(1)]]) {
+#else
 fragment float4 fs(V in [[stage_in]], U u [[buffer(0)]]) {
+#endif
     float px = u[3].x/u[3].z; float2 s = float2((in.uv.x-0.5)*u[3].x+u[3].w, u[3].y+in.uv.y*u[3].x); 
     // Soft shadow on the ground, fainter and smaller as the goose rises
     float3 o = u[0].xyz*s.x + u[1].xyz*s.y, g = o - u[2].xyz*(o.y/u[2].y); float up = saturate(u[35].y);
@@ -591,6 +664,16 @@ fragment float4 fs(V in [[stage_in]], U u [[buffer(0)]]) {
     sh = 0;
 #endif
     float4 shadow = float4(float3(0.16,0.09,0.22)*sh, sh);
+#ifdef MESH
+    // The model was drawn twice as fine: four dots of it to a pixel. Where one of his things is near, each is looked at again
+    uint2 at = uint2(in.pos.xy)*2; float low = 9, start = 0; float4 c = 0, d[4]; float t[4], last = 0;
+    for (int i=0;i<4;i++) { uint2 a = at+uint2(i&1,1-(i>>1)); d[i] = model.read(a); t[i] = far.read(a).x; c += d[i]; last = max(last,t[i]); }
+    for (int i=0;i<5;i++) {
+        float k = start; float4 r = ray(u, i == 0 ? s : s+(float2((i-1)&1,(i-1)>>1)-0.5)*0.5*px, i == 0 ? float4(0) : d[i-1], i == 0 ? last : t[i-1], low, k);
+        if (i == 0) { start = k; if (low > OUTSIDE+px && r.w == 0) break; c = 0; continue; }
+        c += r;
+    }
+#else
     // The first look covers a pixel in the middle of one color. Where that changes, four more smooth the edge, starting from where the first came near.
     // All from one place: tracing is a lot of code, and the GPU slows down when it is there twice
     float low = 9, start = 0; float4 c = 0, mid = 0, change = 0;
@@ -599,6 +682,7 @@ fragment float4 fs(V in [[stage_in]], U u [[buffer(0)]]) {
         if (i == 0) { mid = r; start = k; change = fwidth(r); if (low > OUTSIDE+px && r.w == 0) return shadow; continue; }      // nothing near this pixel
         c += r; if (i == 1) { change = max(change,abs(r-mid)); if (max(max(change.x,change.y),max(change.z,change.w)) < SMOOTH) { c = (c+mid)*2; break; } }
     }
+#endif
     c *= 0.25;
     return c + shadow*(1-c.a);
 }

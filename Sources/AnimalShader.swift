@@ -236,80 +236,83 @@ static float3 daisy(U u, float3 p, float3 raw) {
     float3 c = mix(mix(raw,dark,0.48), min(raw*1.12+0.02,1.0), 0.15+0.85*f.x); c = mix(c, c*0.93, smoothstep(0.35,0.75,f.y));
     float seam = (1-smoothstep(0.004,0.022,abs(b.z+0.008*sin(b.x*30))))*smoothstep(0.10,-0.15,b.x)*step(0.0,b.y+0.2); return mix(c, dark, 0.38*seam);      // sewn together down her back
 }
-// Chili, a real goldendoodle, from photos
-// His tail: long hair that hangs down from where the tail goes. y: how far along
-static float2 plume(U u, float3 p) {
-    float far = length(p-u[87].xyz)-0.62; if (far > 0.06) return float2(far,0);
-    float best = 9, t = 0; for (int i=0;i<8;i++) { float4 a = u[83+i], e = u[84+i]; float3 d = e.xyz-a.xyz, q = p-a.xyz; float h = saturate(dot(q,d)/dot(d,d)); q -= d*h; if (q.y < 0) q.y *= mix(1.0,0.36+0.5*u[92].w,smoothstep(0.8,3.5,i+h)); float l = length(q)-mix(a.w,e.w,h); if (l < best) { best = l; t = i+h; } }
-    return float2(best*0.78,t);
+// Chili, a real goldendoodle, and Meepso, a shaggy cream one, from photos and from drawings of them from every side
+// Their tails: long hair along a chain of joints. x: how far, y: how far along, z: which side of it, as an angle
+static float3 plume(U u, float3 p) {
+    float far = length(p-u[87].xyz)-(MEEPSO ? 0.60 : 0.72); if (far > 0.08) return float3(far,0,0);
+    float best = 99, t = 0; for (int i=0;i<8;i++) { float3 a = u[83+i].xyz, d = u[84+i].xyz-a, q = p-a; float h = saturate(dot(q,d)/dot(d,d)), l = length_squared(q-d*h); if (l < best) { best = l; t = i+h; } }
+    if (best > 0.12) return float3((sqrt(best)-0.21)*0.80,t,0);      // not near enough to matter which hair
+    int i = clamp(int(t+0.5),1,7); float f = t-i+0.5; float4 a = u[82+i], b = u[83+i], e = u[84+i], c = 0.5*(1-f)*(1-f)*a+(0.5+f*(1-f))*b+0.5*f*f*e; float3 v = (f-1)*a.xyz+(1-2*f)*b.xyz+f*e.xyz;
+    t = clamp(t-dot(c.xyz-p,v)/max(dot(v,v),1e-5),0.0,8.0); i = clamp(int(t+0.5),1,7); f = t-i+0.5; a = u[82+i]; b = u[83+i]; e = u[84+i]; c = 0.5*(1-f)*(1-f)*a+(0.5+f*(1-f))*b+0.5*f*f*e; v = (f-1)*a.xyz+(1-2*f)*b.xyz+f*e.xyz;
+    float3 off = p-c.xyz, side = u[6].xyz, up = cross(side,normalize(v)); return float3((length(off)-c.w)*0.80, t, atan2(dot(off,side),dot(off,up)));
 }
-static float hang(U u, float3 p, float t) { float3 b = loc(u,4,p); float w = 0.35*sin(b.y*11+b.x*9)+b.y*1.2; return smoothstep(0.15,0.85,0.55*noise(float2(b.x*19+w,b.z*19-w))+0.45*noise(float2(b.x*41+w+7,b.z*41+w))); }
+// Its hair: long wavy strands that run along it. 0 between them, 1 on top of one
+static float hang(float3 t) { float w = t.z+0.22*sin(t.y*1.1+t.z*2)+0.10*sin(t.y*2.3); return 0.45*noise(float2(w*2.6+20,t.y*0.50))+0.55*noise(float2(w*6.0+50,t.y*0.9)); }
+static float hairs(float3 t) { float w = t.z+0.22*sin(t.y*1.1+t.z*2)+0.10*sin(t.y*2.3); return smoothstep(0.25,0.75,0.25*hang(t)+0.40*noise(float2(w*13+9,t.y*0.9+0.3*sin(w*5)))+0.35*noise(float2(w*31+70,t.y*1.4))); }
 static float chiliTrunk(U u, float3 p) {
     float3 b = loc(u,4,p); float sq = u[12].w, L = u[92].x; b.y /= sq; b.x /= L; float3 r = u[185].xyz;
-    float d = smin(ell(b-float3(0.15,-0.012,0),float3(r.x-0.15,r.y,r.z)), ell(b-float3(-0.17,0.026,0),float3(r.x-0.17,r.y*0.86,r.z*0.93)), 0.13)*min(sq,1.0)*min(L,1.0);
-    return smin(d, min(cap(p,u[13].xyz,u[14].xyz,u[13].w,u[14].w), cap(p,u[14].xyz,u[15].xyz,u[14].w,u[15].w)), 0.08);
+    float d = smin(ell(b-float3(0.17,-0.020,0),float3(r.x-0.17,r.y,r.z)), ell(b-float3(-0.17,0.020,0),float3(r.x-0.17,r.y*0.86,r.z*0.95)), 0.16)*min(sq,1.0)*min(L,1.0);
+    return smin(d, min(cap(p,u[13].xyz,u[14].xyz,u[13].w,u[14].w), cap(p,u[14].xyz,u[15].xyz,u[14].w,u[15].w)), 0.10);
 }
-// Meepso's is longer and hangs in wavy locks
-static float whorl(float3 q, float k) { if (MEEPSO) { q += 0.020*sin(q.yzx*21+1); float3 l = q*float3(1.0,0.36,1.0); k *= 0.90; return 0.44*dot(sin(l*k),cos(l.yzx*k))+0.30*dot(sin(l.zxy*k*1.9),cos(l*k*1.9)); } q += 0.016*sin(q.zxy*27); return dot(sin(q*k),cos(q.yzx*k))*0.62; }
-// His curls, from about -1 to 1. Each part of him has its own, which go where it goes
-static float curls(U u, float3 p) {
-    float3 h = loc(u,8,p), b = loc(u,4,p); float c = whorl(b,72);
-    if (!RIDES && b.y < -0.12) {      // the leg on this corner of him
-        bool left = b.z < 0, back = b.x < 0; int at = back ? (left ? 77 : 73) : (left ? 28 : 24), g = back ? (left ? 82 : 81) : (left ? 33 : 32); float low = cap(p,u[g].xyz,u[at+3].xyz,0.11,0.09);
-        if (low < 0.10) c = mix(c, whorl(loc(u,at,p)+0.05*at,74), smoothstep(-0.12,-0.24,b.y)*(1-smoothstep(0.03,0.10,low)));
+// One curl or lock: how high it stands here (0 to 1), a number of its own, and where in it this is, from its middle
+struct Tuft { float high, own; float3 at; float hair; };
+static float3 scatter(float3 c) { c = fract(c*float3(0.1031,0.1030,0.0973)); c += dot(c,c.yxz+33.33); return fract((c.xxy+c.yxx)*c.zyx); }
+static float noise3(float3 p) { float3 i = floor(p), f = fract(p); f = f*f*(3-2*f); float4 a, b; for (int n=0;n<4;n++) { float3 o = float3(n&1,n>>1,0); a[n] = scatter(i+o).x; b[n] = scatter(i+o+float3(0,0,1)).x; }
+    a = mix(a,b,f.z); return mix(mix(a.x,a.y,f.x),mix(a.z,a.w,f.x),f.y); }
+// Turned, so that the rows they stand in don't show
+constant float3x3 ASKEW = float3x3(float3(0.36,0.48,-0.80),float3(-0.80,0.60,0.0),float3(0.48,0.64,0.60)), AROUND = float3x3(float3(0.80,0.0,-0.60),float3(0.30,1.0,0.22),float3(0.60,0.0,0.80));
+static Tuft tuft(float3 q) {
+    q = (MEEPSO ? AROUND : ASKEW)*q; float3 b = floor(q-0.5); Tuft t; t.high = 9; t.own = 0; t.at = 0; t.hair = 0.5;
+    for (int i=0;i<8;i++) { float3 c = b+float3(i&1,(i>>1)&1,i>>2), r = scatter(c), v = q-c-0.5-(r-0.5)*0.62; float d = dot(v,v); if (d < t.high) { t.high = d; t.own = r.x; t.at = v; } }
+    if (MEEPSO) t.high = saturate(1-1.55*t.high)*(0.72-0.50*t.at.y); else t.high = saturate(1-1.65*t.high); return t;      // hers lie over each other like thatch, his are little round curls
+}
+static Tuft coat(float3 q, float size, bool fine) {
+    if (fine) {      // to be looked at: the edges of each are the ends of its hairs, which lie side by side along it
+        q *= size; q += MEEPSO ? 0.13*sin(q.yzx*0.85+1) : 0.10*sin(q.zxy*1.4); q *= MEEPSO ? float3(1.02,0.36,1.02) : float3(1);
+        float3 g = q*(MEEPSO ? float3(6.0,1.5,6.0) : float3(4.5,2.6,4.5)); float a = noise3(g), b = noise3(g*2.1+9); Tuft t = tuft(q+float3(a-0.5,1.2*(b-0.5),b-0.5)*(MEEPSO ? 0.34 : 0.62));
+        float3 way = normalize(float3(fract(t.own*7.3)-0.5,-0.55,fract(t.own*13.7)-0.5)), v = t.at; float along = dot(v,way); v -= way*along; v += (fract(t.own*29.1)-0.5)*(MEEPSO ? 0.9 : 2.2)*along*along;
+        t.hair = 0.55*noise(float2((v.x+0.8*v.z+0.6*v.y)*9+t.own*57,along*1.6))+0.45*noise(float2((v.x+0.8*v.z+0.6*v.y)*21+t.own*91,along*2.4)); return t;
     }
-    float in = 1-smoothstep(0.02,0.10,ell(h,HR*1.12)); if (in > 0) c = mix(c, whorl(h+0.7,62), in);
-    return c;
+    if (MEEPSO) { q += 0.030*sin(q.yzx*13+1); return tuft(q*float3(1.0,0.36,1.0)*size*1.02); }
+    q += 0.012*sin(q.zxy*23); return tuft(q*size);
 }
-static float beard(U u, float3 p) { float3 h = loc(u,8,p)/u[182].w; return smoothstep(0.20,0.30,h.x)*(1-smoothstep(0.03,0.10,h.y)); }
+// Each part of them has its own, which go where it goes
+static Tuft curls(U u, float3 p, bool fine) {
+    float3 h = loc(u,8,p), b = loc(u,4,p); if (ell(h,HR*1.10) < 0.055) return coat(h+0.7,MEEPSO ? 12.0 : 20.0,fine);
+    if (!RIDES && b.y < -0.16+0.035*sin(b.x*37)*sin(b.z*41+1)) {      // the leg on this corner of them
+        bool left = b.z < 0, back = b.x < 0; int at = back ? (left ? 77 : 73) : (left ? 28 : 24), g = back ? (left ? 82 : 81) : (left ? 33 : 32);
+        if (cap(p,u[g].xyz,u[at+3].xyz,0.13,0.11) < 0.05) return coat(loc(u,at,p)+0.05*at,MEEPSO ? 12.5 : 21.0,fine);
+    }
+    return coat(b,MEEPSO ? 11.5 : 20.0,fine);
+}
+static float beard(U u, float3 p) { float3 h = loc(u,8,p)/u[182].w; return smoothstep(0.17,0.27,h.x)*(1-smoothstep(-0.05,0.05,h.y)); }
+// The hair of the beard, combed down and out from the nose
+static float combed(float3 h) { float2 v = float2(h.y+0.10,abs(h.z)); float a = atan2(v.y,-v.x)+0.10*sin(length(v)*24), r = length(float3(v,h.x-0.42)); return 0.40*noise(float2(a*9+3,r*5))+0.35*noise(float2(a*21,r*9))+0.25*noise(float2(a*43+5,r*12)); }
+static float2 eyeAt(U u, float3 h) { float3 n = normalize(h*u[182].w/HR); return float2(atan2(abs(n.z),n.x)-u[183].x, asin(clamp(n.y,-1.0,1.0))-u[183].y); }
 static float3 chili(U u, float3 p, float3 raw, float3 k) {
-    float3 coat = u[188].xyz, pale = dye(u,1), rust = dye(u,2), h = loc(u,8,p)/u[182].w, b = loc(u,4,p); float2 t = plume(u,p); float c = curls(u,p), s = 0.5+0.5*clamp(c,-1.0,1.0);
-    if (distance(raw,rust) < 0.06) raw = mix(raw, coat, smoothstep(-0.06,0.15,h.y));      // the ears come out of the curls on his head
-    float3 q = mix(mix(raw,rust,0.34), min(raw*1.07+0.01,1.0), smoothstep(0.0,0.62,s));
-    // The tail: long light and dark strands
-    if (t.x < 0.02 && t.y > 0.8) { float w = hang(u,p,t.y); q = mix(q, mix(mix(coat,rust,0.55), min(mix(coat,pale,0.55)*1.03,1.0), smoothstep(0.25,0.72,w)), smoothstep(0.8,2.0,t.y)*smoothstep(0.02,0.0,t.x)); }
-    bool ear = k.z > -1 && abs(h.z) > 0.27 && h.x < 0.12;
-    if (h.x > 0.0 && !ear && h.x < 0.75 && abs(h.z) < 0.35 && h.y > -0.36 && h.y < 0.40) {
-        // The muzzle: warmer, combed out and down from the nose
-        float m = beard(u,p); float2 v = float2(h.y+0.02,abs(h.z)); float a = atan2(v.y,v.x), r = length(float3(v,h.x-0.56)); float hair = 0.6*noise(float2(a*11,r*7))+0.4*noise(float2(a*24+3,r*12));
-        float3 warm = mix(coat,float3(0.80,0.42,0.13),0.62); q = mix(q, mix(mix(warm,rust,0.55), min(mix(warm,pale,0.30)*1.05,1.0), smoothstep(0.22,0.78,hair)), m);
-        // Shade round the eyes and down beside the nose, a little lighter between them
-        float3 n = normalize(h*u[182].w/HR); float az = atan2(abs(n.z),n.x), el = asin(clamp(n.y,-1.0,1.0)); float2 e = float2(az-u[183].x,el-u[183].y); 
-        q = mix(q, rust*0.72, 0.80*(1-smoothstep(0.75,1.45,length((e-float2(-0.03,-0.02))/float2(0.21,0.22))))*(1-0.6*m)); q = mix(q, pale, 0.18*(1-smoothstep(0.10,0.22,az))*smoothstep(0.0,0.15,el)*(1-m));
+    float3 coat = u[188].xyz, pale = dye(u,1), rust = dye(u,2), h = loc(u,8,p)/u[182].w; float3 t = plume(u,p); Tuft c = curls(u,p,true);
+    bool ear = distance(raw,rust) < 0.06; if (ear) { raw = mix(coat,rust,0.42); c.high = 0.65*smoothstep(0.2,0.8,noise(float2(h.x*34+2*sin(h.y*14),h.y*7)))+0.25*c.high; }      // longer and wavy on his ears
+    float w = smoothstep(0.25,0.75,c.hair), up = saturate(c.high*1.05+0.30*(w-0.5)); float3 q = mix(mix(rust,raw,0.25), raw, smoothstep(0.0,0.45,up)); q = mix(q, mix(raw,pale,0.75), smoothstep(0.40,1.05,up)*(0.45+0.55*w)); q *= 0.95+0.10*c.own;
+    if (t.x < 0.03 && t.y > 0.5) { float w = hairs(t); q = mix(q, mix(mix(coat,rust,0.75), mix(coat,pale,0.35+0.45*smoothstep(2.5,7.5,t.y)), w), smoothstep(0.5,1.6,t.y)*smoothstep(0.03,0.0,t.x)); }
+    if (h.x > 0.0 && !ear && h.x < 0.75 && abs(h.z) < 0.35 && h.y > -0.50 && h.y < 0.40) {
+        float m = beard(u,p), hair = combed(h); q = mix(q, mix(mix(coat,rust,0.62), mix(coat,pale,0.45), smoothstep(0.25,0.75,hair)), m);
+        // Deep shade under his brows, and soft light hair up between his eyes
+        float2 e = eyeAt(u,h); q = mix(q, rust*0.62, 0.85*(1-smoothstep(0.65,1.35,length((e-float2(-0.01,0.02))/float2(0.20,0.21))))*(1-0.8*m));
+        q = mix(q, rust*0.55, 0.55*smoothstep(-0.31,-0.40,h.y+0.04*(hair-0.5))*m);
     }
     return q;
 }
-// Meepso: cream, with apricot patches along her back, on her ears and under her eyes, pink skin above her nose and a rusty beard
-static float3 meepso(U u, float3 p, float3 raw) {
-    float3 coat = u[188].xyz, pale = dye(u,1), tan = dye(u,2), h = loc(u,8,p)/u[182].w, b = loc(u,4,p); b.x /= u[92].x; float2 t = plume(u,p); float s = 0.5+0.5*clamp(curls(u,p),-1.0,1.0);
-    float rough = noise(b.xz*14+3)-0.5; float3 base = coat;
-    // The patches: over the root of the tail, across the middle, and across her shoulders
-    float spot = max(1-smoothstep(0.7,1.15,length((b.xz-float2(-0.43,0.02))/float2(0.13,0.11))+0.7*rough), max(1-smoothstep(0.7,1.15,length((b.xz-float2(-0.20,-0.05))/float2(0.12,0.14))+0.8*rough), 0.85*(1-smoothstep(0.7,1.15,length((b.xz-float2(-0.005,0.06))/float2(0.055,0.16))+0.8*rough))));
-    base = mix(base, tan, 0.72*spot*smoothstep(0.08,0.18,b.y));
-    if (distance(raw,tan) < 0.06) base = mix(coat, tan, 0.55*smoothstep(0.06,-0.24,h.y));
-    float3 q = mix(base*float3(0.91,0.87,0.82), min(base*1.03,1.0), smoothstep(0.05,0.60,s));
-    if (t.x < 0.02 && t.y > 0.8) { float w = hang(u,p,t.y); q = mix(q, mix(mix(coat,tan,0.40)*float3(0.92,0.90,0.88), pale, smoothstep(0.2,0.72,w)), smoothstep(0.8,2.0,t.y)*smoothstep(0.02,0.0,t.x)); }
-    bool ear = abs(h.z) > 0.29 && h.x < 0.12;
-    if (h.x > 0.0 && !ear && h.x < 0.75 && abs(h.z) < 0.37 && h.y > -0.38 && h.y < 0.40) {
-        float m = beard(u,p); float2 v = float2(h.y+0.03,abs(h.z)); float a = atan2(v.y,v.x), r = length(float3(v,h.x-0.50)); float hair = 0.6*noise(float2(a*11,r*7))+0.4*noise(float2(a*24+3,r*12));
-        float3 white = mix(mix(coat,tan,0.35)*float3(0.94,0.91,0.88), pale, smoothstep(0.20,0.66,hair)); q = mix(q, white, m);
-        // Stained round the mouth and at the ends of the beard
-        float wet = smoothstep(-0.13,-0.27,h.y+0.05*(hair-0.5))*smoothstep(0.24,0.36,h.x); q = mix(q, mix(float3(0.72,0.47,0.34),white,0.25+0.5*hair), 0.70*wet);
-        // Pink skin showing through above the nose, running up in a point
-        float up = (h.y+0.045)/0.13; q = mix(q, float3(0.93,0.66,0.62), 0.85*smoothstep(0.30,0.42,h.x)*(1-smoothstep(0.35,1.0,abs(h.z)/(0.085*(1.15-saturate(up))+0.004)))*smoothstep(-0.3,0.0,up)*(1-smoothstep(0.7,1.05,up)));
-        float3 n = normalize(h*u[182].w/HR); float az = atan2(abs(n.z),n.x), el = asin(clamp(n.y,-1.0,1.0)); float2 e = float2(az-u[183].x,el-u[183].y);
-        // Apricot from the outer corner of each eye down the cheek, darker close round it
-        q = mix(q, mix(tan,coat,0.25*hair), 0.80*(1-smoothstep(0.45,1.15,length((float2(e.x-0.45*max(-e.y,0.0),e.y)-float2(0.07,-0.14))/float2(0.20,0.30)))));
-        q = mix(q, float3(0.60,0.42,0.33), (u[12].y > 0.22 ? 0.65 : 0.12)*(1-smoothstep(1.0,1.42,length(e/u[183].zw))));
-    }
-    return q;
+// Light from above and a little to one side, warm shade underneath, and a bright edge on the fur along the top
+static float3 lit(U u, float3 c, float3 n, float3 rz) {
+    float3 l = normalize(rz*0.62+u[1].xyz*0.72-u[0].xyz*0.30); float d = smoothstep(-0.35,0.95,dot(n,l)), v = saturate(dot(n,rz)), up = 0.5+0.5*upright(u,n).y;
+    float3 dark = MEEPSO ? float3(0.79,0.70,0.63) : float3(0.52,0.40,0.36); c = c*mix(dark, float3(1.10,1.08,1.04), d)*(0.86+0.16*up); return c+c*0.30*pow(1-v,2.5)*up;
 }
-static float chiliBody(U u, float3 p, thread float2& t) { t = plume(u,p); return limbs(u,p,0.065,smin(smin(chiliTrunk(u,p),t.x,0.05),ell(loc(u,8,p),HR),u[185].w)); }
+static float chiliBody(U u, float3 p, thread float3& t) { t = plume(u,p); return limbs(u,p,0.075,smin(smin(chiliTrunk(u,p),t.x,0.05),ell(loc(u,8,p),HR),u[185].w)); }
 // The plain body, before ears and the like
 static float torso(U u, float3 p) {
     if (DAISY) return loaf(u,p);
     if (REXIE) return rexTorso(u,p);
-    if (CHILI) { float2 t; return chiliBody(u,p,t); }
+    if (CHILI) { float3 t; return chiliBody(u,p,t); }
     if (STRAWBERRY) return berry(u,p);
     if (FRUIT) return banana(u,p);
     float3 b = loc(u,4,p); float sq = u[12].w; b.y /= sq; float d; const bool four = FOUR;
@@ -359,8 +362,23 @@ static float3 punkin(U u, float3 p, float3 h, float base) {
     }
     return c*(0.955+0.08*grain);
 }
-static float feathers(U u, float3 p) { float2 t = 0; float d = CHILI ? chiliBody(u,p,t) : torso(u,p); float3 b = bits(u,p,1); d = smin(d, b.x, 0.035)*0.92; if (DAISY && d < 0.05) return (d-0.013*(fluff(u,p).x-0.5))*0.75;
-    if (CHILI && d < (MEEPSO ? 0.017 : 0.019)) { float m = 0.55*beard(u,p), w = t.x < 0.04 ? smoothstep(0.8,2.2,t.y)*smoothstep(0.04,0.0,t.x) : 0; return (d-mix((MEEPSO ? 0.0080 : 0.0068)*curls(u,p)*(1-m), w > 0 ? 0.026*(hang(u,p,t.y)-0.5) : 0, w))*(MEEPSO ? 0.80 : 0.72); } return d; }
+// The hair on top of Meepso's head stands up in a mess: soft locks, each bent its own way, shorter toward the sides, none under a hat
+static float wisps(U u, float3 p) {
+    if (u[34].x > 0.1) return 9; float3 q = loc(u,8,p)/u[182].w-float3(-0.02,0.075,0); float r = length(q), over = r-0.255; if (q.y < 0.02 || over > 0.17 || over < -0.10) return 9;
+    float3 n = q/r; float bend = max(over,0.0); n.xz = rot(n.xz,bend*3.2); n = normalize(n+float3(0.9*bend,0.4*bend,0.5*bend))*3.1; float3 b = floor(n-0.5); float best = 9;
+    for (int i=0;i<8;i++) { float3 c = b+float3(i&1,(i>>1)&1,i>>2), k = scatter(c+31), at = normalize(c+0.5+(k-0.5)*0.8); float tall = (0.055+0.070*k.y)*smoothstep(0.20,0.75,at.y); if (tall < 0.01) continue; best = min(best, length(n/3.1-at)*r-0.072*(1-over/tall)); }
+    return max(best,over-0.16)*0.65*u[182].w;
+}
+static float feathers(U u, float3 p) {
+    float3 t = 0; float d = CHILI ? chiliBody(u,p,t) : torso(u,p); float3 b = bits(u,p,1); d = smin(d, b.x, 0.035)*0.92; if (DAISY && d < 0.05) return (d-0.013*(fluff(u,p).x-0.5))*0.75;
+    if (MEEPSO && d < 0.20) d = smin(d, wisps(u,p), 0.08);
+    if (CHILI && d < (MEEPSO ? 0.045 : 0.060)) {      // the curls stand up out of it, less round the mouth, and long hair on the tail
+        float w = t.x < 0.06 ? smoothstep(0.5,1.8,t.y)*smoothstep(0.06,0.0,t.x) : 0, high = w < 1 && d < 0.030 ? (MEEPSO ? 0.022 : 0.015)*(curls(u,p,false).high-0.35)*(1-(MEEPSO ? 0.7 : 0.75)*beard(u,p)) : 0;
+        float m = d < 0.030 ? beard(u,p) : 0; if (m > 0) high += 0.022*m*(combed(loc(u,8,p)/u[182].w)-0.5);
+        if (w > 0) high = mix(high, (0.035+(MEEPSO ? 0.060 : 0.150)*smoothstep(2.0,8.0,t.y))*(hang(t)-0.55), w); return (d-high)*0.72;
+    }
+    return d;
+}
 static float sleeve(float3 q) { return -smin(-ell(q-float3(0.045,0,0),float3(0.190,0.140,0.100)), 0.150-q.x, 0.022); }
 static float arm(U u, int i, float3 p) {
     float3 q = loc(u,i,p); q.x /= u[i].w; if (REXIE) return min(smin(ell(q-float3(0.215,0,0),float3(0.250,0.116,0.058)), ell(q-float3(0.03,0,0),float3(0.09,0.09,0.06)), 0.05), sleeve(q))*0.85;
@@ -382,11 +400,18 @@ static void collar(U u, float3 p, thread float2& e) {
     wear(e, float2(max(d-0.040, max(abs(y)-0.044,abs(w+0.65)*R-0.075)), base+7), 0);
     wear(e, float2((length(float2(length(float2((w+1.25)*R,y+0.012))-0.044,d-0.026))-0.011)*0.8, base+8), 0);
 }
-static Parts parts(U u, float3 p) {
+#ifdef MESH
+// He is drawn from his model, so here are only his things, and a plain shape of him for them to fit round
+APART static Parts parts(U u, float3 p) {
+    Parts a; a.f = 9; a.w = 9; a.ub = 9; a.lb = 9; a.l = 9; float skin = torso(u,p); float2 e = extras(u,p,skin); wear(e, held(u,p), 4); wear(e, vehicle(u,p), 5); a.x = e.x; a.xc = e.y; return a;
+}
+#else
+APART static Parts parts(U u, float3 p) {
     Parts a; a.f = feathers(u,p); a.ub = 9; a.lb = 9; const bool four = FOUR; a.w = four && !SWIMS ? 9 : min(arm(u,16,p),arm(u,20,p));
     a.l = four || RIDES ? 9 : min(leg(u,24,32,p),leg(u,28,33,p));
     float2 e = extras(u,p,a.f); wear(e, held(u,p), 4); wear(e, vehicle(u,p), 5); if (CHILI && !MEEPSO) collar(u,p,e); a.x = e.x; a.xc = e.y; return a;
 }
+#endif
 """
 
 let animalShade = """
@@ -394,8 +419,8 @@ constant float3 PLUM = float3(0.30,0.14,0.24), SOFT = float3(0.42,0.24,0.34);
 static float3 fur(float3 c, float3 n, float view) { return mix(c*float3(0.74,0.66,0.80)+float3(0.02,0.0,0.05), c, smoothstep(-0.72,0.80,n.y*0.92+0.24*view)); }
 // Short fur, with toes from `along` 0 on
 static float3 paw(float3 c, float along, float across, float up) { float h = noise(float2(across*60+up*40,along*14)); c *= 0.92+0.14*h; c = mix(c, c*float3(0.74,0.62,0.58), smoothstep(-0.02,0.10,along)*0.55); return mix(c, float3(0.24,0.13,0.13), 0.85*(1-smoothstep(0.004,0.009,abs(abs(across)-0.028)))*smoothstep(-0.005,0.015,along)); }
-static float4 shade(U u, float3 p, float3 rz) {
-    Parts a = parts(u,p); float d = all(a); float2 e = float2(0.0012,-0.0012);
+APART static float4 shade(U u, float3 p, float3 rz) {
+    Parts a = parts(u,p); float d = all(a); float2 e = float2(0.0012,-0.0012); if (CHILI && a.f <= d+1e-4) e *= MEEPSO ? 6 : 13;      // light falls softly on fur, not on every hair
     float3 n = normalize(e.xyy*map(u,p+e.xyy)+e.yyx*map(u,p+e.yyx)+e.yxy*map(u,p+e.yxy)+e.xxx*map(u,p+e.xxx));
     float view = saturate(dot(n,rz)); float3 c; const float W = 0.0125; const bool four = FOUR;
     if (a.f <= d+1e-4) {
@@ -404,13 +429,13 @@ static float4 shade(U u, float3 p, float3 rz) {
         if (four && TAILED && !SWIMS) { float2 t = tail(u,p); if (t.x < base+0.012 && t.y > 0.5) { float s = u[187].w > 0 ? step(0.5,fract(t.y*u[187].w)) : 1.0; if (t.y > u[191].x) raw = mix(raw, dye(u,u[187].z), s); } }
         if (REXIE) raw = rexie(u,p,h); else if (PUNKIN) raw = punkin(u,p,h,base); else { if (SWIMS && u[187].w > 0) raw = mix(raw, dye(u,2), freckle(u,p,n)); raw = ink(u,p,raw); }
         if (k.x < base) raw = k.z > 1.5 ? u[int(k.y)-1000].xyz : u[int(k.y)-1000].xyz;
-        if (DAISY) raw = daisy(u,p,raw); if (MEEPSO) raw = meepso(u,p,raw); else if (CHILI) raw = chili(u,p,raw,k);
-        c = fur(raw,upright(u,n),view);
+        if (DAISY) raw = daisy(u,p,raw); if (CHILI) raw = chili(u,p,raw,k);
+        c = CHILI ? lit(u,raw,n,rz) : fur(raw,upright(u,n),view);
         // Toes, or the split in a hoof
         if (four && !DAISY && !SWIMS && float(STANCE) < 3.5 && !RIDES) for (int i=0;i<4;i++) { int j = i == 0 ? 24 : i == 1 ? 28 : i == 2 ? 73 : 77; float3 f = loc(u,j,p); float S = float(STANCE), T = u[186].x; bool longer = i > 1 && u[191].z > 0.5 && u[191].z < 1.5;
             if (abs(f.z) > 0.11 || f.x < 0.0 || f.x > 0.28 || f.y > 0.06 || f.y < -0.049) continue;
             float w = S > 1.5 && S < 2.5 ? abs(f.z) : S > 2.5 && S < 3.5 ? 9 : abs(abs(f.z)-0.024*T), from = S > 1.5 && S < 2.5 ? 0.045 : longer ? 0.165 : S < 0.5 ? 0.085*T : 0.105*T;
-            c = mix(c, c*float3(0.50,0.36,0.46), 0.85*(1-smoothstep(0.004,0.009,w))*smoothstep(from-0.010,from+0.004,f.x)*(1-smoothstep(0.012,0.028,f.y))); }
+            c = mix(c, c*float3(0.50,0.36,0.46), (CHILI ? 0.40 : 0.85)*(1-smoothstep(0.004,0.009,w))*smoothstep(from-0.010,from+0.004,f.x)*(1-smoothstep(0.012,0.028,f.y))); }
         float inHead = 1-smoothstep(DAISY ? 0.05 : 0.0,DAISY ? 0.08 : 0.03,ell(h,HR)); bool front = k.x > base-0.004, sad0 = FRUIT; if (sad0) c = fur(STRAWBERRY ? berrySkin(u,p) : bananaSkin(u,p,true),upright(u,n),view);
         float3 s = normalize(h/HR); float az = atan2(abs(s.z),s.x), el = asin(clamp(s.y,-1.0,1.0)); float4 E = u[183];
         float bl = length(float2((az-E.x-0.42)/0.30,(el-E.y+0.31)/0.20)); c = mix(c, u[189].xyz, inHead*u[189].w*(1-smoothstep(0.35,1.05,bl)));
@@ -419,13 +444,12 @@ static float4 shade(U u, float3 p, float3 rz) {
             if (open > 0.22) {
                 float m = length(q/float2(rx,ry*open)); float3 iris = mix(u[190].xyz, u[190].xyz*1.5+0.05, smoothstep(0.05,-0.2,q.y)*smoothstep(1.0,0.4,m));
                 if (u[190].w > 0.5) { c = mix(c, float3(1.0,0.99,0.96), 1-smoothstep(1.16,1.22,m)); }
-                if (MEEPSO) { iris = mix(iris, float3(0.12,0.09,0.08), max(1-smoothstep(0.88,1.02,length(q/float2(rx,ry*open))/0.60), smoothstep(0.80,0.92,m))); }
+                if (MEEPSO) { iris = mix(iris, float3(0.12,0.09,0.08), max(1-smoothstep(0.85,1.05,m/0.58), 0.75*smoothstep(0.80,0.95,m))); }
                 if (PUNKIN) { iris = mix(iris, float3(0.13,0.09,0.09), max(1-smoothstep(0.90,1.0,length(q/float2(rx*0.56,ry*open*0.76))), smoothstep(0.84,0.93,m))); }
                 c = mix(c, iris, 1-smoothstep(0.96,1.02,m)); c = mix(c, float3(1), 1-smoothstep(0.85,1.05,length((q-float2(0.20*rx,0.43*ry*open))/float2(0.25*rx,0.24*ry*open))));
                 if (KIND < 2 || KIND > 3) c = mix(c, float3(1), 0.8*(1-smoothstep(0.85,1.05,length((q-float2(-0.30*rx,-0.35*ry*open))/float2(0.12*rx,0.12*ry*open)))));
-                if (MEEPSO) {      // her fringe hangs over them in a few thin strands
-                    float w = q.x+0.35*q.y+0.012*sin(q.y*40), hair = smoothstep(0.62,0.80,noise(float2(w*42+5,q.y*3+2)))*smoothstep(-0.55*ry,0.35*ry,q.y); c = mix(c, u[188].xyz*float3(0.97,0.92,0.84), 0.75*max(0.8*hair*smoothstep(0.0,0.6*ry,q.y),smoothstep(0.75*ry,1.0*ry,q.y+0.015*sin(w*90))));
-                }
+                if (CHILI) {      // a soft upper lid, lower at the outside, with a dark edge to it
+                    float lid = q.y-ry*open*(0.74+0.10*q.x/rx-0.34*q.x*q.x/(rx*rx)), in = 1-smoothstep(1.02,1.12,m); c = mix(c, u[188].xyz*(MEEPSO ? float3(0.86,0.72,0.60) : float3(0.55,0.42,0.36)), in*smoothstep(0.0,0.018,lid)); c = mix(c, dye(u,2)*(MEEPSO ? 0.38 : 0.22), in*(1-smoothstep(0.006,0.020,abs(lid)))); }
             } else if (CHILI) {      // shut: a thin soft crease in the fur
                 float x = (q.x+0.035)/0.115, y = 0.035+0.022*x*x*u[12].z; c = mix(c, u[188].xyz*(MEEPSO ? float3(0.50,0.36,0.31) : float3(0.42,0.36,0.36)), 0.85*(1-smoothstep(0.010,0.024,abs(q.y-y)))*(1-smoothstep(0.75,1.05,abs(x))));
             } else { float y = u[12].z*(q.x*q.x/rx-rx*0.45)*0.95, m = abs(q.y-y); c = mix(c, PLUM*0.7, (1-smoothstep(0.034,0.044,m))*(1-smoothstep(rx*0.95,rx*1.05,abs(q.x)))); }
@@ -434,10 +458,10 @@ static float4 shade(U u, float3 p, float3 rz) {
         float4 M = u[184]; if (M.w > 0.5 && !sad0 && length(h) < 0.62 && h.x > M.y) {
             float2 f = float2(h.z,h.y-M.x)/M.z; float j = u[12].x;
             if (j > 0.12) { float2 r = float2(0.55+0.35*j,0.25+1.25*j), o = f+float2(0,0.75*r.y); float m = length(o/r); if (m < 1.0) c = o.y < -0.35*r.y ? float3(0.98,0.52,0.56) : float3(0.45,0.12,0.18); if (abs(m-1)*r.y*M.z < 0.008) c = PLUM; }
-            else if (!DAISY) { float line; if (M.w < 1.5) { f.x = abs(f.x)-0.5; line = f.y < 0.06 ? abs(length(f)-0.5) : 9; } else line = f.y < 0.0 && abs(f.x) < 0.9 ? abs(length(f-float2(0,0.75))-1.1) : 9; c = mix(c, PLUM, 1-smoothstep(0.008,0.013,line*M.z)); }
+            else if (!DAISY) { float line; float3 PLUM = CHILI ? dye(u,2)*0.35 : ::PLUM; if (M.w < 1.5) { f.x = abs(f.x)-0.5; line = f.y < 0.06 ? abs(length(f)-0.5) : 9; } else line = f.y < 0.0 && abs(f.x) < 0.9 ? abs(length(f-float2(0,0.75))-1.1) : 9; c = mix(c, PLUM, 1-smoothstep(0.008,0.013,line*M.z)); }
         }
         bool covered = REXIE && int(a.xc+0.5) == 1001+int(u[94].y) && hood(u,h) < rexHead(u,h);      // the roots of the teeth, under the hood
-        if (a.w < W || a.l < W) c = SOFT; if (a.x < W && !covered) c = PLUM;
+        if (a.w < W || a.l < W) c = SOFT; if (a.x < (CHILI ? 0.006 : W) && !covered) c = CHILI ? c*0.45 : PLUM;
     } else if (a.w <= d+1e-4) { float3 coat = dye(u,u[186].w);
         if (REXIE) {      // green to the end of the sleeve, then pink outside and white inside and along the front edge
             bool left = arm(u,20,p) < arm(u,16,p); float3 l = loc(u,left ? 20 : 16,p); l.x /= u[left ? 20 : 16].w; if (left) l.z = -l.z; float tuft = noise(float2(l.x*26,l.y*70)), edge = min(l.z+0.006, 0.034-l.y+0.02*(tuft-0.5));
@@ -452,11 +476,11 @@ static float4 shade(U u, float3 p, float3 rz) {
 /// Nothing but things: used to photograph the props of idle activities.
 let bareParts = """
 struct Parts { float f, w, ub, lb, l, x; float xc; };
-static Parts parts(U u, float3 p) { Parts a; a.f = 9; a.w = 9; a.ub = 9; a.lb = 9; a.l = 9; float3 b = bits(u,p,0); a.x = b.x; a.xc = b.y; return a; }
+APART static Parts parts(U u, float3 p) { Parts a; a.f = 9; a.w = 9; a.ub = 9; a.lb = 9; a.l = 9; float3 b = bits(u,p,0); a.x = b.x; a.xc = b.y; return a; }
 """
 let bareShade = """
 constant float3 PLUM = float3(0.42,0.15,0.36), SOFT = PLUM;
-static float4 shade(U u, float3 p, float3 rz) {
+APART static float4 shade(U u, float3 p, float3 rz) {
     Parts a = parts(u,p); float2 e = float2(0.0012,-0.0012);
     float3 n = normalize(e.xyy*map(u,p+e.xyy)+e.yyx*map(u,p+e.yyx)+e.yxy*map(u,p+e.yxy)+e.xxx*map(u,p+e.xxx));
     return float4(saturate(things(u,a,n,rz,saturate(dot(n,rz)))),1);
